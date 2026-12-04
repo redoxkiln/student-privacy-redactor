@@ -1,0 +1,651 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!--
+  PRIVACY LOCK
+  The line below tells the browser that this page may not load or send
+  anything over the internet: no web requests, no images, no fonts,
+  no forms. The browser enforces this, not the page's own code.
+-->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; font-src 'none'; media-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Student Privacy Redactor</title>
+<!--
+  Student Privacy Redactor
+  For teachers. Personal project. Not affiliated with or endorsed by any school.
+  Copyright 2026 Andrew Irvine. Licensed under the Apache License, Version 2.0.
+
+  Everything happens inside this one file, on your own computer.
+  It saves nothing. Close the tab and everything you pasted is gone.
+-->
+<style>
+:root {
+  --bg: #f6f5f1; --card: #ffffff; --ink: #1d232a; --muted: #5b6570;
+  --line: #d9d6cc; --accent: #1f6f5c; --accent-ink: #ffffff;
+  --mark: #fde7a6; --mark-ink: #4a3b00; --warn: #8a3b12; --warn-bg: #fdeee4;
+  --ok: #1f6f5c; --ok-bg: #e3f3ec; --field: #fbfbf9;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15191d; --card: #1e2429; --ink: #e8eaec; --muted: #a2abb3;
+    --line: #333c44; --accent: #5cc3a4; --accent-ink: #0d1a16;
+    --mark: #5a4a12; --mark-ink: #ffeaa8; --warn: #ffb48a; --warn-bg: #3a2418;
+    --ok: #7ad8b9; --ok-bg: #173229; --field: #182025;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 20px 16px 60px; }
+h1 { font-size: 1.7rem; margin: 0 0 4px; }
+h2 { font-size: 1.15rem; margin: 0 0 6px; display: flex; align-items: center; gap: 10px; }
+.step { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
+  background: var(--accent); color: var(--accent-ink); font-size: .95rem; flex: none; }
+.sub { color: var(--muted); margin: 0 0 16px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin: 16px 0; }
+.lock { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; background: var(--ok-bg); border-color: transparent; }
+.lock .icon { font-size: 1.8rem; line-height: 1; }
+.lock .text { flex: 1 1 320px; }
+.lock p { margin: 2px 0; }
+textarea { width: 100%; min-height: 140px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--field); color: var(--ink); font: 15px/1.5 ui-monospace, Consolas, monospace; resize: vertical; }
+textarea.tall { min-height: 220px; }
+label.hint, .hint { color: var(--muted); font-size: .92rem; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 720px) { .grid2 { grid-template-columns: 1fr; } }
+button, .filebtn { font: inherit; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink);
+  padding: 8px 16px; border-radius: 8px; cursor: pointer; }
+button.ghost, .filebtn { background: transparent; color: var(--accent); }
+button.big { font-size: 1.1rem; padding: 12px 24px; }
+button:focus-visible, .filebtn:focus-within { outline: 3px solid var(--mark); outline-offset: 2px; }
+.filebtn input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px 16px; margin-top: 6px; }
+.checks label { display: flex; gap: 8px; align-items: flex-start; }
+.checks input { margin-top: 5px; }
+#output { white-space: pre-wrap; word-wrap: break-word; min-height: 140px; max-height: 480px; overflow: auto; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--field); font: 15px/1.5 ui-monospace, Consolas, monospace; }
+mark { background: var(--mark); color: var(--mark-ink); border-radius: 3px; padding: 0 2px; }
+.status { padding: 8px 12px; border-radius: 8px; margin-top: 10px; display: none; }
+.status.ok { display: block; background: var(--ok-bg); color: var(--ok); }
+.status.warn { display: block; background: var(--warn-bg); color: var(--warn); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.chip { border: 1px solid var(--line); background: var(--field); color: var(--ink); border-radius: 999px; padding: 4px 12px; font-size: .95rem; }
+.chip:hover { border-color: var(--accent); }
+table { border-collapse: collapse; width: 100%; font-size: .95rem; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+details summary { cursor: pointer; color: var(--accent); }
+.hidden { display: none; }
+footer { color: var(--muted); font-size: .88rem; margin-top: 30px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Student Privacy Redactor</h1>
+  <p class="sub">For teachers. Personal project. Not affiliated with or endorsed by any school.<br>
+  Replace student names and other personal details with labels like <b>[Student 1]</b> before you paste text into an AI tool.</p>
+
+  <section class="card lock" aria-label="Privacy lock">
+    <div class="icon" aria-hidden="true">🔒</div>
+    <div class="text">
+      <p><b>Nothing you put here leaves this computer.</b></p>
+      <p class="hint">This page is one file that runs in your browser with no internet needed. A built-in lock stops the browser from sending or loading anything online, and the page saves nothing. Close the tab and everything you pasted is gone.</p>
+      <details>
+        <summary>How can I check this myself?</summary>
+        <ul class="hint">
+          <li><b>Turn off Wi-Fi</b> (or unplug the network cable), then use this page. It works exactly the same.</li>
+          <li><b>Press "Test the lock".</b> The page tries to contact a website, and you will see the browser block it.</li>
+          <li><b>Read the file.</b> Open it in Notepad. Near the top is the "PRIVACY LOCK" line. There is no outside code. The only web address in the file is the one "Test the lock" tries, and the browser blocks it.</li>
+        </ul>
+      </details>
+      <div id="lockStatus" class="status" role="status"></div>
+    </div>
+    <button class="ghost" id="testLock" type="button">Test the lock</button>
+  </section>
+
+  <section class="card">
+    <h2><span class="step">1</span>Names to hide</h2>
+    <p class="hint">One student per line, like <i>Zephyr Quillon</i> or <i>Quillon, Zephyr</i>. You can paste a whole class list. Add a nickname after a slash: <i>Tavish Brindle / Tav</i>. First names, last names and full names are all caught.</p>
+    <textarea id="names" spellcheck="false" aria-label="Names to hide, one per line"></textarea>
+    <div class="row">
+      <label class="filebtn">Open a class list (.txt or .csv)<input type="file" id="namesFile" accept=".txt,.csv,text/plain,text/csv"></label>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2><span class="step">2</span>Other words to hide <span class="hint">(optional)</span></h2>
+    <p class="hint">One per line. Use this for anything else that could identify someone: your school's name, your town, a teacher's name, a club or team name.</p>
+    <textarea id="others" spellcheck="false" style="min-height:90px" aria-label="Other words to hide, one per line"></textarea>
+  </section>
+
+  <section class="card">
+    <h2><span class="step">3</span>The text to clean</h2>
+    <p class="hint">Paste student writing, an email, or notes. Or open a file from your computer (.txt or Word .docx). The file is read on this computer only.</p>
+    <textarea id="input" class="tall" aria-label="Text to clean"></textarea>
+    <div class="row">
+      <label class="filebtn">Open a file (.txt or .docx)<input type="file" id="inputFile" accept=".txt,.md,.docx,text/plain"></label>
+      <button class="ghost" id="sample" type="button">Try a made-up example</button>
+      <button class="ghost" id="clearAll" type="button">Clear everything</button>
+    </div>
+    <div id="fileStatus" class="status" role="status"></div>
+    <details style="margin-top:12px">
+      <summary>Also hide these kinds of details</summary>
+      <div class="checks">
+        <label><input type="checkbox" id="optEmail" checked> Email addresses</label>
+        <label><input type="checkbox" id="optPhone" checked> Phone numbers</label>
+        <label><input type="checkbox" id="optId" checked> ID numbers (5 or more digits)</label>
+        <label><input type="checkbox" id="optLink" checked> Web links</label>
+        <label><input type="checkbox" id="optAddr" checked> Street addresses</label>
+        <label><input type="checkbox" id="optDate"> Dates (like 3/14/2010 or March 14, 2010)</label>
+      </div>
+    </details>
+    <div class="row" style="margin-top:16px">
+      <button class="big" id="run" type="button">Clean the text</button>
+    </div>
+  </section>
+
+  <section class="card" id="resultCard">
+    <h2><span class="step">4</span>Check, then copy</h2>
+    <p class="hint">Highlighted words were replaced. <b>Always read the result before you paste it anywhere.</b> No tool catches everything.</p>
+    <div id="output" aria-live="polite"></div>
+    <div class="row">
+      <button id="copy" type="button">Copy cleaned text</button>
+      <button class="ghost" id="download" type="button">Save as a text file</button>
+    </div>
+    <div id="copyStatus" class="status" role="status"></div>
+
+    <div id="suspectBox" class="hidden" style="margin-top:18px">
+      <b>Could these be names too?</b>
+      <p class="hint" style="margin:2px 0">These capitalized words were not on your lists. Click one to hide it as a student name, then the text is cleaned again.</p>
+      <div class="chips" id="suspects"></div>
+    </div>
+
+    <details id="keyBox" class="hidden" style="margin-top:18px">
+      <summary>Show the key (who is who)</summary>
+      <p class="hint">The key stays on this page only. It is not in the cleaned text.</p>
+      <table><thead><tr><th>Label</th><th>Replaces</th></tr></thead><tbody id="keyTable"></tbody></table>
+    </details>
+  </section>
+
+  <section class="card">
+    <h2><span class="step">5</span>Put the names back <span class="hint">(optional)</span></h2>
+    <p class="hint">Paste the AI's reply here. Labels like [Student 1] are swapped back to the real names, on this computer, using the key from step 4.</p>
+    <textarea id="restoreIn" aria-label="AI reply with labels"></textarea>
+    <div class="row">
+      <button class="ghost" id="restore" type="button">Put names back</button>
+      <button class="ghost" id="copyRestored" type="button">Copy result</button>
+    </div>
+    <div id="restoreOut" class="hidden" style="white-space:pre-wrap;margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--field)"></div>
+    <div id="restoreStatus" class="status" role="status"></div>
+  </section>
+
+  <footer>
+    Student Privacy Redactor. For teachers. Personal project. Not affiliated with or endorsed by any school.
+    This is a helper, not a guarantee. Follow your school's and district's rules on student data.
+    Licensed under the Apache License 2.0.
+  </footer>
+</main>
+
+<script>
+"use strict";
+(function () {
+  const $ = (id) => document.getElementById(id);
+
+  // ---------------------------------------------------------- privacy lock test
+  let blockedByLock = false;
+  document.addEventListener("securitypolicyviolation", () => { blockedByLock = true; });
+
+  $("testLock").addEventListener("click", async () => {
+    const box = $("lockStatus");
+    box.className = "status ok";
+    box.textContent = "Testing...";
+    blockedByLock = false;
+    let reached = false;
+    try {
+      // This sends no data. It only tries to open a public test website.
+      await fetch("https://example.com/", { mode: "no-cors", cache: "no-store" });
+      reached = true;
+    } catch (e) { reached = false; }
+    await new Promise((r) => setTimeout(r, 150));
+    if (!reached) {
+      box.className = "status ok";
+      box.textContent = "✓ Blocked. The page tried to reach a website and the browser stopped it" +
+        (blockedByLock ? " because of the privacy lock." : ".");
+    } else {
+      box.className = "status warn";
+      box.textContent = "Warning: the page was able to reach the internet. The privacy lock is not working in this browser. " +
+        "Nothing you typed was sent, but please use a different browser (Chrome, Edge, Firefox or Safari).";
+    }
+  });
+
+  // ---------------------------------------------------------- helpers
+  const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const L = "\\p{L}\\p{M}\\p{N}";
+  const wordRe = (alts, flags) => new RegExp("(?<![" + L + "])(?:" + alts + ")(?![" + L + "])", flags);
+  const flexSpace = (s) => escapeRe(s.trim()).replace(/\s+/g, "\\s+");
+  const clean = (s) => s.replace(/[​-‍﻿]/g, "").replace(/\s+/g, " ").trim();
+
+  // ---------------------------------------------------------- parse the name list
+  function parseNames(text) {
+    const people = [];
+    const seen = new Set();
+    for (let raw of text.split(/\r?\n/)) {
+      raw = raw.replace(/\t+/g, " ").trim();
+      if (!raw) continue;
+      const [main, ...nicks] = raw.split("/").map(clean).filter(Boolean);
+      if (!main) continue;
+      let first = "", last = "", display = main;
+      const commaParts = main.split(",").map(clean).filter(Boolean);
+      let words;
+      if (commaParts.length === 2) {           // "Last, First"
+        last = commaParts[0]; first = commaParts[1];
+        display = first + " " + last;
+        words = (first + " " + last).split(" ");
+      } else {
+        words = main.replace(/,/g, " ").split(/\s+/).filter(Boolean);
+        first = words[0] || ""; last = words.length > 1 ? words[words.length - 1] : "";
+      }
+      const key = display.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      people.push({ display, first, last, words, nicks });
+    }
+    return people;
+  }
+
+  // Build the list of things to look for, each with its replacement label.
+  function buildNameRules(people) {
+    const full = new Map();   // lowercased phrase -> {phrase, labels:Set}
+    const parts = new Map();  // exact-case single word -> {phrase, labels:Set}
+    const addTo = (map, phrase, label, lower) => {
+      const k = lower ? phrase.toLowerCase() : phrase;
+      if (!map.has(k)) map.set(k, { phrase, labels: new Set() });
+      map.get(k).labels.add(label);
+    };
+    people.forEach((p, i) => {
+      const label = "Student " + (i + 1);
+      p.label = label;
+      // Full forms, matched in any capitalization.
+      addTo(full, p.words.join(" "), label, true);
+      if (p.first && p.last && p.first !== p.last) {
+        addTo(full, p.first + " " + p.last, label, true);
+        addTo(full, p.last + ", " + p.first, label, true);
+        addTo(full, p.last + " " + p.first, label, true);
+        addTo(full, p.first[0] + ". " + p.last, label, true);
+      }
+      // Single words (first, middle, last, nicknames), matched when capitalized.
+      const singles = [...p.words];
+      for (const w of p.words) if (/[-‐]/.test(w)) singles.push(...w.split(/[-‐]/));
+      singles.push(...p.nicks);
+      for (let w of singles) {
+        w = w.replace(/^[.'’]+|[.'’]+$/g, "");
+        if (w.length < 2) continue;
+        const cap = w[0].toUpperCase() + w.slice(1);
+        addTo(parts, w, label, false);
+        if (cap !== w) addTo(parts, cap, label, false);
+        addTo(parts, w.toUpperCase(), label, false);
+        if (/\s/.test(w)) addTo(full, w, label, true);
+      }
+    });
+    const labelFor = (set) => "[" + [...set].join(" or ") + "]";
+    const rules = [];
+    const fullList = [...full.values()].sort((a, b) => b.phrase.length - a.phrase.length);
+    if (fullList.length) {
+      const re = wordRe(fullList.map((x) => flexSpace(x.phrase)).join("|"), "giu");
+      const lookup = new Map(fullList.map((x) => [x.phrase.toLowerCase().replace(/\s+/g, " "), labelFor(x.labels)]));
+      rules.push({ re, kind: "name", priority: 2, label: (m) => lookup.get(m.toLowerCase().replace(/\s+/g, " ")) || "[Student]" });
+    }
+    const partList = [...parts.values()].sort((a, b) => b.phrase.length - a.phrase.length);
+    if (partList.length) {
+      const re = wordRe(partList.map((x) => escapeRe(x.phrase)).join("|"), "gu");
+      const lookup = new Map(partList.map((x) => [x.phrase, labelFor(x.labels)]));
+      rules.push({ re, kind: "name", priority: 3, label: (m) => lookup.get(m) || "[Student]" });
+    }
+    return rules;
+  }
+
+  function buildOtherRules(text) {
+    const items = [...new Set(text.split(/\r?\n/).map(clean).filter(Boolean))]
+      .sort((a, b) => b.length - a.length);
+    if (!items.length) return { rules: [], labels: [] };
+    const labels = items.map((w, i) => ({ word: w, label: "[Hidden " + (i + 1) + "]" }));
+    const lookup = new Map(labels.map((x) => [x.word.toLowerCase(), x.label]));
+    const re = wordRe(items.map(flexSpace).join("|"), "giu");
+    return {
+      labels,
+      rules: [{ re, kind: "other", priority: 1, label: (m) => lookup.get(clean(m).toLowerCase()) || "[Hidden]" }],
+    };
+  }
+
+  const MONTHS = "Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?";
+  const STREET = "Street|St|Avenue|Ave|Road|Rd|Lane|Ln|Drive|Dr|Court|Ct|Boulevard|Blvd|Way|Place|Pl|Terrace|Circle|Cir|Highway|Hwy|Parkway|Pkwy";
+  function buildPatternRules() {
+    const r = [];
+    if ($("optEmail").checked) r.push({ kind: "email", priority: 0, label: () => "[Email]",
+      re: /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g });
+    if ($("optLink").checked) r.push({ kind: "link", priority: 0, label: () => "[Link]",
+      re: /\b(?:https?:\/\/|www\.)[^\s<>"')\]]*[^\s<>"')\].,;:!?]/gi });
+    if ($("optPhone").checked) r.push({ kind: "phone", priority: 4, label: () => "[Phone]",
+      re: /(?<![\d.])(?:\+?1[\s.-]?)?(?:\(\d{3}\)\s?|\d{3}[\s.-])\d{3}[\s.-]\d{4}(?![\d])/g });
+    if ($("optAddr").checked) r.push({ kind: "address", priority: 4, label: () => "[Address]",
+      re: new RegExp("\\b\\d{1,6}\\s+(?:[NSEW]\\.?\\s+)?(?:[A-Z][A-Za-z'’-]*\\s+){1,4}(?:" + STREET + ")\\b\\.?(?:,?\\s+(?:Apt|Unit|#)\\.?\\s*\\w+)?", "g") });
+    if ($("optDate").checked) {
+      r.push({ kind: "date", priority: 5, label: () => "[Date]",
+        re: /(?<![\d.\/])\d{1,2}[\/-]\d{1,2}[\/-](?:\d{4}|\d{2})(?![\d\/])/g });
+      r.push({ kind: "date", priority: 5, label: () => "[Date]",
+        re: new RegExp("\\b(?:" + MONTHS + ")\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?,?\\s+\\d{4}\\b", "g") });
+    }
+    if ($("optId").checked) r.push({ kind: "id", priority: 6, label: () => "[ID number]",
+      re: /(?<![\p{L}\p{N}.,])[A-Za-z]{0,3}\d{5,}(?![\p{L}\p{N}]|[.,]\d)/gu });
+    return r;
+  }
+
+  // ---------------------------------------------------------- the cleaning pass
+  function redact(text, rules) {
+    const hits = [];
+    for (const rule of rules) {
+      rule.re.lastIndex = 0;
+      let m;
+      while ((m = rule.re.exec(text)) !== null) {
+        if (m[0].length === 0) { rule.re.lastIndex++; continue; }
+        hits.push({ start: m.index, end: m.index + m[0].length, text: m[0], rule });
+      }
+    }
+    // Earlier rules win; then longer matches win.
+    hits.sort((a, b) => a.rule.priority - b.rule.priority || (b.end - b.start) - (a.end - a.start) || a.start - b.start);
+    const taken = [];
+    const chosen = [];
+    for (const h of hits) {
+      if (taken.some((t) => h.start < t.end && t.start < h.end)) continue;
+      taken.push(h); chosen.push(h);
+    }
+    chosen.sort((a, b) => a.start - b.start);
+    const segments = [];
+    let pos = 0;
+    for (const h of chosen) {
+      if (h.start > pos) segments.push({ text: text.slice(pos, h.start) });
+      segments.push({ text: h.rule.label(h.text), original: h.text, kind: h.rule.kind });
+      pos = h.end;
+    }
+    if (pos < text.length) segments.push({ text: text.slice(pos) });
+    return segments;
+  }
+
+  // Capitalized words in the cleaned text that are not at the start of a sentence.
+  const COMMON = new Set(("I I'm I've I'd I'll Im Mr Mrs Ms Miss Dr Mx Sir Madam Monday Tuesday Wednesday Thursday Friday Saturday Sunday " +
+    "January February March April May June July August September October November December Christmas Thanksgiving Easter Halloween " +
+    "English Spanish French German Chinese Math Science Chemistry Biology Physics History Art Music Celsius Kelvin Fahrenheit " +
+    "Bunsen Avogadro Avogadro's Earth Sun Moon AI Google Word Excel Docs Classroom Teams Zoom Canvas ChatGPT Claude Gemini Copilot " +
+    "Dear Hi Hello Thanks Thank Sincerely Regards Best Yes No OK Okay Student Hidden Email Phone Link Address Date Lab Part Table Figure " +
+    "The A An And But Or So If When Then This That These Those It We You They He She His Her Our My Your Their").split(/\s+/));
+  function findSuspects(segments) {
+    const counts = new Map();
+    const re = /\p{Lu}[\p{Ll}'’-]{1,}/gu;
+    let before = "\n";
+    for (const s of segments) {
+      if (s.original) { before = "x"; continue; }
+      const t = s.text;
+      let m;
+      re.lastIndex = 0;
+      while ((m = re.exec(t)) !== null) {
+        const prevText = (before + t.slice(0, m.index));
+        const prev = prevText.replace(/[ \t"“'‘(]+$/, "").slice(-1);
+        const afterTitle = /(?<![\p{L}])(?:Mr|Mrs|Ms|Mx|Dr|Prof|Miss|Coach)\.?\s+$/u.test(prevText);
+        const sentenceStart = !afterTitle && (prev === "" || /[.!?:\n\r•\-–—]/.test(prev));
+        const prevChar = prevText.slice(-1);
+        const w = m[0].replace(/['’]s$/, "").replace(/['’-]+$/, "");
+        if (prevChar && /[\p{L}\p{N}]/u.test(prevChar)) continue;
+        if (sentenceStart || COMMON.has(w) || w.length < 2) continue;
+        counts.set(w, (counts.get(w) || 0) + 1);
+      }
+      before = t.slice(-40) || before;
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 30).map((x) => x[0]);
+  }
+
+  // ---------------------------------------------------------- run
+  let lastCleaned = "";
+  let restoreMap = new Map();
+
+  function run() {
+    const people = parseNames($("names").value);
+    const others = buildOtherRules($("others").value);
+    const rules = [...buildPatternRules(), ...others.rules, ...buildNameRules(people)];
+    const text = $("input").value;
+    const out = $("output");
+    out.textContent = "";
+    if (!text.trim()) {
+      out.textContent = "Paste some text in step 3 first.";
+      lastCleaned = "";
+      return;
+    }
+    const segments = redact(text, rules);
+    lastCleaned = segments.map((s) => s.text).join("");
+    const frag = document.createDocumentFragment();
+    let count = 0;
+    for (const s of segments) {
+      if (s.original) {
+        const m = document.createElement("mark");
+        m.textContent = s.text;
+        m.title = "Replaced: " + s.original;
+        frag.appendChild(m);
+        count++;
+      } else frag.appendChild(document.createTextNode(s.text));
+    }
+    out.appendChild(frag);
+
+    const st = $("copyStatus");
+    st.className = count ? "status ok" : "status warn";
+    st.textContent = count ? ("Replaced " + count + " item" + (count === 1 ? "" : "s") + ". Read it over before copying.")
+      : "Nothing was replaced. Check that the names are typed in step 1.";
+
+    // Key and "put names back" map.
+    restoreMap = new Map();
+    const tbody = $("keyTable");
+    tbody.textContent = "";
+    const addRow = (label, what) => {
+      const tr = document.createElement("tr");
+      const a = document.createElement("td"); a.textContent = label;
+      const b = document.createElement("td"); b.textContent = what;
+      tr.append(a, b); tbody.appendChild(tr);
+    };
+    people.forEach((p) => { restoreMap.set("[" + p.label + "]", p.display); addRow("[" + p.label + "]", p.display); });
+    others.labels.forEach((o) => { restoreMap.set(o.label, o.word); addRow(o.label, o.word); });
+    $("keyBox").classList.toggle("hidden", restoreMap.size === 0);
+
+    // Possible missed names.
+    const sus = findSuspects(segments);
+    const chips = $("suspects");
+    chips.textContent = "";
+    sus.forEach((w) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "chip"; b.textContent = "+ " + w;
+      b.addEventListener("click", () => {
+        const box = $("names");
+        box.value = (box.value.replace(/\s+$/, "") + (box.value.trim() ? "\n" : "") + w);
+        run();
+      });
+      chips.appendChild(b);
+    });
+    $("suspectBox").classList.toggle("hidden", sus.length === 0);
+  }
+
+  $("run").addEventListener("click", run);
+
+  // ---------------------------------------------------------- copy and save
+  async function copyText(text, statusEl) {
+    if (!text) return;
+    let ok = false;
+    try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {
+      const t = document.createElement("textarea");
+      t.value = text; document.body.appendChild(t); t.select();
+      try { ok = document.execCommand("copy"); } catch (e2) { ok = false; }
+      t.remove();
+    }
+    statusEl.className = ok ? "status ok" : "status warn";
+    statusEl.textContent = ok ? "Copied. You can paste it now." : "Could not copy. Select the text and press Ctrl+C.";
+  }
+  $("copy").addEventListener("click", () => copyText(lastCleaned, $("copyStatus")));
+  $("download").addEventListener("click", () => {
+    if (!lastCleaned) return;
+    const url = URL.createObjectURL(new Blob([lastCleaned], { type: "text/plain;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = "cleaned-text.txt";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  });
+
+  // ---------------------------------------------------------- put names back
+  function restore() {
+    const text = $("restoreIn").value;
+    const outEl = $("restoreOut");
+    const st = $("restoreStatus");
+    if (!restoreMap.size) {
+      st.className = "status warn";
+      st.textContent = "Clean some text first (step 4), so the page has a key to use.";
+      return "";
+    }
+    let n = 0;
+    const result = text.replace(/\[(?:Student \d+(?: or Student \d+)*|Hidden \d+)\]/g, (m) => {
+      if (restoreMap.has(m)) { n++; return restoreMap.get(m); }
+      if (m.includes(" or ")) {
+        const names = m.slice(1, -1).split(" or ").map((x) => restoreMap.get("[" + x + "]")).filter(Boolean);
+        if (names.length) { n++; return names.join(" or "); }
+      }
+      return m;
+    });
+    outEl.textContent = result;
+    outEl.classList.remove("hidden");
+    st.className = "status ok";
+    st.textContent = "Put back " + n + " name" + (n === 1 ? "" : "s") + ".";
+    return result;
+  }
+  let lastRestored = "";
+  $("restore").addEventListener("click", () => { lastRestored = restore(); });
+  $("copyRestored").addEventListener("click", () => {
+    if (!lastRestored) lastRestored = restore();
+    copyText(lastRestored, $("restoreStatus"));
+  });
+
+  // ---------------------------------------------------------- opening files (all local)
+  async function readDocx(file) {
+    const buf = new Uint8Array(await file.arrayBuffer());
+    const dv = new DataView(buf.buffer);
+    let eocd = -1;
+    for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) {
+      if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    }
+    if (eocd < 0) throw new Error("This does not look like a Word file.");
+    const count = dv.getUint16(eocd + 10, true);
+    let p = dv.getUint32(eocd + 16, true);
+    const dec = new TextDecoder();
+    for (let n = 0; n < count; n++) {
+      if (dv.getUint32(p, true) !== 0x02014b50) break;
+      const method = dv.getUint16(p + 10, true);
+      const csize = dv.getUint32(p + 20, true);
+      const nlen = dv.getUint16(p + 28, true), xlen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true);
+      const local = dv.getUint32(p + 42, true);
+      const name = dec.decode(buf.subarray(p + 46, p + 46 + nlen));
+      p += 46 + nlen + xlen + clen;
+      if (name !== "word/document.xml") continue;
+      const lnlen = dv.getUint16(local + 26, true), lxlen = dv.getUint16(local + 28, true);
+      const start = local + 30 + lnlen + lxlen;
+      const data = buf.subarray(start, start + csize);
+      let xmlBytes;
+      if (method === 0) xmlBytes = data;
+      else if (method === 8) {
+        if (typeof DecompressionStream === "undefined") throw new Error("This browser is too old to open Word files. Copy and paste the text instead.");
+        const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+        xmlBytes = new Uint8Array(await new Response(stream).arrayBuffer());
+      } else throw new Error("This Word file uses a format the page cannot read.");
+      return docxXmlToText(dec.decode(xmlBytes));
+    }
+    throw new Error("No text found in this Word file.");
+  }
+  function docxXmlToText(xml) {
+    const doc = new DOMParser().parseFromString(xml, "application/xml");
+    const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    const lines = [];
+    for (const para of doc.getElementsByTagNameNS(W, "p")) {
+      let s = "";
+      const walk = (node) => {
+        for (const c of node.childNodes) {
+          if (c.namespaceURI === W) {
+            if (c.localName === "t") s += c.textContent;
+            else if (c.localName === "tab") s += "\t";
+            else if (c.localName === "br" || c.localName === "cr") s += "\n";
+            else if (c.localName !== "p" && c.localName !== "instrText" && c.localName !== "delText") walk(c);
+          } else if (c.nodeType === 1) walk(c);
+        }
+      };
+      walk(para);
+      lines.push(s);
+    }
+    return lines.join("\n");
+  }
+  async function readAnyFile(file) {
+    if (/\.docx$/i.test(file.name)) return readDocx(file);
+    if (/\.(doc|pdf)$/i.test(file.name)) throw new Error("This page can open .txt and .docx files. For other files, copy the text and paste it in.");
+    return file.text();
+  }
+  $("inputFile").addEventListener("change", async (e) => {
+    const f = e.target.files[0];
+    const st = $("fileStatus");
+    if (!f) return;
+    try {
+      $("input").value = await readAnyFile(f);
+      st.className = "status ok";
+      st.textContent = "Opened \"" + f.name + "\" on this computer. Nothing was uploaded.";
+    } catch (err) {
+      st.className = "status warn";
+      st.textContent = err.message;
+    }
+    e.target.value = "";
+  });
+  $("namesFile").addEventListener("change", async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    const text = await f.text();
+    // For a spreadsheet export, keep the first one or two columns as the name.
+    const lines = text.split(/\r?\n/).map((line) => {
+      if (!/[,;\t]/.test(line) || !/\.csv$/i.test(f.name)) return line;
+      const cells = line.split(/[;\t]|,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map((c) => c.replace(/^"|"$/g, "").trim());
+      if (cells.length >= 2 && cells[0] && cells[1] && !/\d/.test(cells[0] + cells[1])) return cells[1] + " " + cells[0];
+      return cells[0];
+    });
+    const box = $("names");
+    box.value = (box.value.trim() ? box.value.replace(/\s+$/, "") + "\n" : "") + lines.filter((l) => l.trim()).join("\n");
+    e.target.value = "";
+  });
+
+  // ---------------------------------------------------------- made-up example
+  $("sample").addEventListener("click", () => {
+    $("fileStatus").className = "status"; $("fileStatus").textContent = "";
+    $("names").value = "Zephyr Quillon\nBrindle, Tavish / Tav\nOndine Farrow-Vale";
+    $("others").value = "Quillwick Chess Club\nProfessor Thistlewood";
+    $("input").value =
+      "Hi Professor Thistlewood,\n\n" +
+      "This is Zephyr Quillon from your chemistry class. My lab partner Tav and I couldn't finish the " +
+      "baking soda and vinegar lab because Ondine was out sick. Tavish thinks our gas volume was low " +
+      "because the bag leaked. Can Ondine Farrow-Vale join us at lunch to redo it?\n\n" +
+      "My student ID is 0000012345 if you need it. " +
+      "You can also email me at zephyr.q@example.org.\n\n" +
+      "Thanks,\nZephyr\nQuillwick Chess Club";
+    run();
+  });
+
+  $("clearAll").addEventListener("click", () => {
+    ["names", "others", "input", "restoreIn"].forEach((id) => { $(id).value = ""; });
+    $("output").textContent = "";
+    $("restoreOut").textContent = ""; $("restoreOut").classList.add("hidden");
+    ["copyStatus", "fileStatus", "restoreStatus"].forEach((id) => { $(id).className = "status"; $(id).textContent = ""; });
+    $("keyTable").textContent = ""; $("keyBox").classList.add("hidden");
+    $("suspects").textContent = ""; $("suspectBox").classList.add("hidden");
+    lastCleaned = ""; lastRestored = ""; restoreMap = new Map();
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,68 @@
+# PRIVATE SCRUB TERMS: TEMPLATE
+#
+# Copy this file to a folder OUTSIDE the toolkit repository and fill it in:
+#   Windows:  C:\Users\<you>\scrub-private\terms.txt
+#   Mac:      /Users/<you>/scrub-private/terms.txt
+# The real file must never be committed, emailed, uploaded or pasted into a chat.
+# This template only contains made-up examples, all commented out with "# e.g.".
+# Delete them and write your real entries without the # in front.
+#
+# How matching works
+#   - One word or phrase per line, under the section it belongs to.
+#   - Capitals, accents and punctuation are ignored, so "Room B-12" also
+#     catches "room b12", "ROOM_B12" and "RoomB12".
+#   - Phrases of 6+ letters are also caught when run together, e.g. in
+#     a web address or file name ("FakevilleAcademy", "fakevilleacademy.org").
+#   - Lines starting with # are notes. A line starting with re: is a pattern
+#     (advanced; Claude can help write these).
+#   - Too many entries is better than too few. If a short entry causes false
+#     alarms, make it longer ("Room 12" rather than "12").
+
+[school]
+# Full name, short names, initials, nicknames, mascot, team name,
+# web domain(s), email domain, district or network name, foundation name.
+# e.g. Fakeville Academy
+# e.g. FVA
+# e.g. fakeville-academy.example
+# e.g. Fakeville Foxes
+
+[places]
+# Town, campus names, building names, nearby landmarks.
+# e.g. North Campus Example Hall
+
+[colleagues]
+# Full names AND unusual surnames on their own. Include nicknames and
+# how students write them ("Ms. Q", "Mr. Zed"). Admin and department heads too.
+# e.g. Quentin Exampleton
+# e.g. Exampleton
+
+[students]
+# Optional. Only if you want an extra safety net for specific names.
+# The script already flags common first names in any file.
+
+[rooms]
+# Room numbers and names exactly as they appear on signs or schedules.
+# e.g. Room Z-999
+# e.g. Fakeville Chem Lab 3
+
+[courses]
+# Course names, course codes, section numbers, period/block labels,
+# department names, bell-schedule names, term names unique to the school.
+# e.g. CHEM-9999
+# e.g. Honors Example Chemistry
+# e.g. Z Block
+
+[labs]
+# Titles of labs you actually run, including file-name styles and
+# version labels ("rev 2"). Your example labs must not use these.
+# e.g. Example Imaginary Equilibrium Lab
+# e.g. Mystery Fizz Practical rev 9
+
+[lms]
+# Learning-management-system course IDs, class codes, join codes,
+# shared-drive or team names, gradebook names.
+# e.g. 9999999
+# e.g. classcode-zzzz9
+
+[other]
+# Anything else that would point to your school.
