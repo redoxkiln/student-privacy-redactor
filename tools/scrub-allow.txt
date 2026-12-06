@@ -14,3 +14,11 @@ Henry
 example.com
 example.org
 example.edu
+
+# False alarms inside pdf-redactor.html. That file contains the open-source
+# libraries PDF.js and Tesseract.js, copied in so nothing is downloaded. These four pieces are library
+# code, not real paths or links.
+canvas.style.visibility
+\\n\r])
+/home/web_user")},Gh:()=>{B.mkdir("
+/home/web_user",LANG:("object"==typeof

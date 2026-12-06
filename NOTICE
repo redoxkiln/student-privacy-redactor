@@ -2,3 +2,21 @@ Student Privacy Redactor
 Copyright 2026 Andrew Irvine
 
 Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This project includes or uses these open-source works, each under its own license:
+
+Inside pdf-redactor.html:
+- PDF.js, Copyright Mozilla Foundation. Apache License 2.0.
+- Tesseract.js and tesseract.js-core, Copyright the Tesseract.js contributors. Apache License 2.0.
+- Tesseract OCR engine and its English language data, Copyright Google Inc. and
+  the Tesseract contributors. Apache License 2.0.
+
+Inside the Windows program:
+- Tesseract OCR engine and language data. Apache License 2.0.
+- PDFium (through pypdfium2). BSD 3-Clause and Apache License 2.0.
+- pytesseract. Apache License 2.0.
+- RapidFuzz. MIT License.
+- Pillow. MIT-CMU (HPND) License.
+- Python. Python Software Foundation License.
+
+The authors of these works have not reviewed or endorsed this project.

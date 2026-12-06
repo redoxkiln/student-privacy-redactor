@@ -1,0 +1,78 @@
+# Builds the Windows installer for the scanned-pages redactor.
+# For teachers. Personal project. Not affiliated with or endorsed by any school.
+#
+# Runs when a version tag such as v1.0.0 is pushed, or when started by hand
+# from the Actions tab. The installer is attached to the matching Release.
+name: Windows installer
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the Python libraries
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r scanned-pages/requirements.txt pyinstaller
+
+      - name: Install the Tesseract text reader
+        run: choco install tesseract --no-progress -y
+
+      # One made-up page, then a made-up class of 60 in one scanned stack.
+      - name: Test on a made-up page with the real text reader
+        timeout-minutes: 30
+        shell: pwsh
+        run: python scanned-pages/ci_test.py "$env:RUNNER_TEMP\redactor-test"
+
+      - name: Copy Tesseract, keeping English only
+        shell: pwsh
+        run: |
+          $src = "C:\Program Files\Tesseract-OCR"
+          Copy-Item $src -Destination "build-tesseract\Tesseract-OCR" -Recurse
+          Get-ChildItem "build-tesseract\Tesseract-OCR\tessdata" -Filter *.traineddata |
+            Where-Object { $_.Name -notin @("eng.traineddata", "osd.traineddata") } | Remove-Item
+          Get-ChildItem "build-tesseract\Tesseract-OCR" -Include *unins*, *.html -Recurse | Remove-Item -ErrorAction SilentlyContinue
+
+      - name: Build the program
+        run: >
+          pyinstaller --noconfirm --noconsole --name "Student Privacy Redactor"
+          --add-data "build-tesseract\Tesseract-OCR;Tesseract-OCR"
+          scanned-pages/scan_redactor.py
+
+      - name: Check the program starts and finds its text reader
+        shell: pwsh
+        run: |
+          $exe = "dist\Student Privacy Redactor\_internal\Tesseract-OCR\tesseract.exe"
+          if (-not (Test-Path $exe)) { throw "Tesseract was not bundled" }
+          & $exe --version
+
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $version = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart("v") } else { "0.0.0" }
+          choco install innosetup --no-progress -y
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" scanned-pages\installer.iss
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StudentPrivacyRedactorSetup
+          path: dist/StudentPrivacyRedactorSetup.exe
+
+      - name: Attach the installer to the Release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.ref_name }}" dist/StudentPrivacyRedactorSetup.exe --title "${{ github.ref_name }}" --notes "Windows installer for Student Privacy Redactor. For teachers. Personal project. Not affiliated with or endorsed by any school."

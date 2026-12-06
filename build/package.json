@@ -1,0 +1,11 @@
+{
+  "name": "student-privacy-redactor-build",
+  "private": true,
+  "description": "Libraries copied into pdf-redactor.html by build.py",
+  "dependencies": {
+    "pdfjs-dist": "3.11.174",
+    "tesseract.js": "5.1.1",
+    "tesseract.js-core": "5.1.1",
+    "@tesseract.js-data/eng": "1.0.0"
+  }
+}

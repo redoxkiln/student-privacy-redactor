@@ -1,0 +1,4 @@
+pypdfium2>=4.30
+pytesseract>=0.3.10
+rapidfuzz>=3.0
+pillow>=10.1

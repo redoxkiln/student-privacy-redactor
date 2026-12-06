@@ -1,0 +1,970 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!--
+  PRIVACY LOCK
+  The line below tells the browser that this page may not load or send
+  anything over the internet: no web requests, no fonts, no forms.
+  The browser enforces this, not the page's own code.
+-->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; font-src 'none'; media-src 'none'; frame-src 'none'; worker-src blob:; object-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Student Privacy Redactor: scanned pages</title>
+<!--
+  Student Privacy Redactor: scanned pages
+  For teachers. Personal project. Not affiliated with or endorsed by any school.
+  Copyright 2026 Andrew Irvine. Licensed under the Apache License, Version 2.0.
+
+  Everything happens inside this one file, on your own computer.
+  It saves nothing unless you press "Save". Close the tab and the pages are gone.
+
+  This file includes two open-source libraries, so that nothing has to be
+  downloaded. They are the long blocks of code near the bottom.
+    PDF.js        opens PDF files. Copyright Mozilla Foundation, Apache License 2.0.
+    Tesseract.js  reads text on a page. Apache License 2.0. Its English language
+                  data is included too.
+  Those libraries mention web addresses they would normally download from.
+  The privacy lock above stops the browser from ever contacting them.
+-->
+<style>
+:root {
+  --bg: #f6f5f1; --card: #ffffff; --ink: #1d232a; --muted: #5b6570;
+  --line: #d9d6cc; --accent: #1f6f5c; --accent-ink: #ffffff;
+  --mark: #fde7a6; --warn: #8a3b12; --warn-bg: #fdeee4;
+  --ok: #1f6f5c; --ok-bg: #e3f3ec; --field: #fbfbf9; --page-bg: #e4e2da;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15191d; --card: #1e2429; --ink: #e8eaec; --muted: #a2abb3;
+    --line: #333c44; --accent: #5cc3a4; --accent-ink: #0d1a16;
+    --mark: #5a4a12; --warn: #ffb48a; --warn-bg: #3a2418;
+    --ok: #7ad8b9; --ok-bg: #173229; --field: #182025; --page-bg: #0f1215;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 20px 16px 60px; }
+h1 { font-size: 1.7rem; margin: 0 0 4px; }
+h2 { font-size: 1.15rem; margin: 0 0 6px; display: flex; align-items: center; gap: 10px; }
+.step { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
+  background: var(--accent); color: var(--accent-ink); font-size: .95rem; flex: none; }
+.sub { color: var(--muted); margin: 0 0 16px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin: 16px 0; }
+.lock { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; background: var(--ok-bg); border-color: transparent; }
+.lock .icon { font-size: 1.8rem; line-height: 1; }
+.lock .text { flex: 1 1 320px; }
+.lock p { margin: 2px 0; }
+.hint { color: var(--muted); font-size: .92rem; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+button, .filebtn { font: inherit; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink);
+  padding: 8px 16px; border-radius: 8px; cursor: pointer; }
+button.ghost { background: transparent; color: var(--accent); }
+button.big, .filebtn.big { font-size: 1.1rem; padding: 12px 24px; }
+button:disabled { opacity: .45; cursor: default; }
+button:focus-visible, .filebtn:focus-within { outline: 3px solid var(--mark); outline-offset: 2px; }
+.filebtn { display: inline-block; }
+.filebtn input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.status { padding: 8px 12px; border-radius: 8px; margin-top: 10px; display: none; }
+.status.ok { display: block; background: var(--ok-bg); color: var(--ok); }
+.status.warn { display: block; background: var(--warn-bg); color: var(--warn); }
+details summary { cursor: pointer; color: var(--accent); }
+a { color: var(--accent); }
+.toolbar { position: sticky; top: 0; z-index: 5; background: var(--card); border: 1px solid var(--line);
+  border-radius: 12px; padding: 10px 14px; margin: 16px 0; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.toolbar label { display: flex; gap: 8px; align-items: center; }
+.toolbar .spacer { flex: 1; }
+#pages { display: flex; flex-direction: column; gap: 18px; align-items: center; }
+.pagewrap { width: 100%; max-width: 900px; }
+.pagehead { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: .92rem; margin-bottom: 4px; }
+.pagehead button { padding: 2px 10px; font-size: .88rem; }
+.page { position: relative; background: var(--page-bg); border: 1px solid var(--line); line-height: 0;
+  touch-action: none; cursor: crosshair; user-select: none; -webkit-user-select: none; }
+.page canvas { width: 100%; height: auto; display: block; }
+.box { position: absolute; background: #000; outline: 1px solid #000; cursor: pointer; }
+.box:hover { outline: 3px solid #d33; }
+.box.draft { background: rgba(0,0,0,.55); outline: 2px dashed #d33; pointer-events: none; }
+.hidden { display: none !important; }
+footer { color: var(--muted); font-size: .88rem; margin-top: 30px; }
+textarea { width: 100%; min-height: 120px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--field); color: var(--ink); font: 15px/1.5 ui-monospace, Consolas, monospace; resize: vertical; }
+progress { width: 100%; height: 14px; margin-top: 10px; }
+.paperhead { width: 100%; max-width: 900px; background: var(--card); border: 1px solid var(--line); border-left: 6px solid var(--accent);
+  border-radius: 8px; padding: 8px 12px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+.paperhead select { font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--field); color: var(--ink); max-width: 100%; }
+.box.maybe { outline: 3px solid #e08a00; }
+.box.name { outline: 1px solid #000; }
+.box .tag { position: absolute; left: 4px; top: 50%; transform: translateY(-50%); color: #fff; font: 600 12px/1 system-ui, sans-serif; white-space: nowrap; overflow: hidden; max-width: 96%; pointer-events: none; }
+table { border-collapse: collapse; width: 100%; font-size: .93rem; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+td button { padding: 2px 10px; font-size: .88rem; }
+.pagehead label { display: inline-flex; gap: 6px; align-items: center; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Student Privacy Redactor: scanned pages</h1>
+  <p class="sub">For teachers. Personal project. Not affiliated with or endorsed by any school.<br>
+  Cover names on scanned or handwritten student work with solid black boxes, then save clean copies.
+  For typed text, use <a href="redactor.html">the text redactor</a>.</p>
+
+  <section class="card lock" aria-label="Privacy lock">
+    <div class="icon" aria-hidden="true">🔒</div>
+    <div class="text">
+      <p><b>Nothing you open here leaves this computer.</b></p>
+      <p class="hint">This page is one file that runs in your browser with no internet needed. The part that reads the pages is built into the file. A built-in lock stops the browser from sending or loading anything online. Pages are only saved when you press Save, and only to your own computer.</p>
+      <details>
+        <summary>How can I check this myself?</summary>
+        <ul class="hint">
+          <li><b>Turn off Wi-Fi</b> (or unplug the network cable), then use this page. It works exactly the same.</li>
+          <li><b>Press "Test the lock".</b> The page tries to contact a website, and you will see the browser block it.</li>
+        </ul>
+      </details>
+      <div id="lockStatus" class="status" role="status"></div>
+    </div>
+    <button class="ghost" id="testLock" type="button">Test the lock</button>
+  </section>
+
+  <section class="card">
+    <h2><span class="step">1</span>Class list <span class="hint">(optional, but it finds many more names)</span></h2>
+    <p class="hint">One student per line, like <i>Zephyr Quillon</i> or <i>Quillon, Zephyr</i>. Add a nickname after a slash: <i>Tavish Brindle / Tav</i>.
+    Each student gets a label in list order: Student 01, Student 02, and so on.</p>
+    <textarea id="names" spellcheck="false" aria-label="Class list, one student per line"></textarea>
+    <div class="row">
+      <label class="filebtn ghostbtn">Open a class list (.txt or .csv)<input type="file" id="namesFile" accept=".txt,.csv,text/plain,text/csv"></label>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2><span class="step">2</span>Open the scanned work</h2>
+    <p class="hint">Choose one or more PDF files or photos (JPG or PNG). One PDF can hold many students' work. Files are read on this computer only.</p>
+    <div class="row">
+      <label class="filebtn big">Open PDFs or photos<input type="file" id="files" accept=".pdf,application/pdf,image/jpeg,image/png" multiple></label>
+      <button class="ghost" id="sample" type="button">Try made-up pages</button>
+      <button class="ghost" id="clearAll" type="button">Clear everything</button>
+    </div>
+    <div id="openStatus" class="status" role="status"></div>
+  </section>
+
+  <section id="work" class="hidden">
+    <div class="card">
+      <h2><span class="step">3</span>Find the names</h2>
+      <p class="hint">The page reader looks for the printed "Name" line on each page and covers it. A page with a "Name" line starts a new student.
+      It also covers any word that looks like a name on your class list. <b>It will miss some handwritten names</b>, so you check and fix the result in the next step.</p>
+      <div class="row">
+        <button class="big" id="find" type="button">Find names</button>
+        <label><input type="checkbox" id="optSplit" checked> A "Name" line starts a new student</label>
+      </div>
+      <progress id="bar" class="hidden" max="100" value="0"></progress>
+      <div id="findStatus" class="status" role="status"></div>
+    </div>
+
+    <div class="card">
+      <h2><span class="step">4</span>Check and fix</h2>
+      <p class="hint" style="margin:0"><b>Drag</b> across anything to cover it. <b>Click a box</b> to remove it. Boxes with an orange edge are guesses: look at those first.
+      Use the menu above each student's first page to correct whose paper it is.</p>
+      <details id="checkBox" class="hidden" style="margin-top:10px">
+        <summary id="checkSummary">Things to check</summary>
+        <table><thead><tr><th>Page</th><th>What to check</th><th>What was read</th><th></th></tr></thead><tbody id="checkTable"></tbody></table>
+      </details>
+    </div>
+    <div class="toolbar" role="toolbar" aria-label="Box tools">
+      <label><input type="checkbox" id="everyPage"> Put new boxes on <b>every page</b></label>
+      <button class="ghost" id="undo" type="button">Undo</button>
+      <span class="spacer"></span>
+      <span class="hint" id="count"></span>
+    </div>
+    <div id="pages"></div>
+
+    <section class="card">
+      <h2><span class="step">5</span>Save the clean copies</h2>
+      <p class="hint">Scroll through every page first. The saved PDFs are made of pictures of the pages, so the covered names cannot be uncovered or copied out.
+      Each student's label is written in the box where the name was. Files are named by label, never by the original file name.</p>
+      <div class="row">
+        <button class="big" id="saveZip" type="button">Save one PDF per student (zip)</button>
+        <button class="ghost" id="saveOne" type="button">Save everything as one PDF</button>
+        <button class="ghost" id="saveKey" type="button">Save the key (who is who)</button>
+      </div>
+      <p class="hint">The key lists real names beside labels. Keep it private and do not share it with an AI tool.</p>
+      <div id="saveStatus" class="status" role="status"></div>
+    </section>
+  </section>
+
+  <footer>
+    Student Privacy Redactor. For teachers. Personal project. Not affiliated with or endorsed by any school.
+    This is a helper, not a guarantee. Follow your school's and district's rules on student data.
+    Licensed under the Apache License 2.0. Includes PDF.js (Mozilla Foundation) and Tesseract.js, both Apache License 2.0.
+  </footer>
+</main>
+
+<!-- PDF.js library (Mozilla, Apache License 2.0). Opens PDF files inside the browser. -->
+<script>/*PDFJS_MAIN*/</script>
+<script>/*PDFJS_WORKER*/</script>
+<!-- Tesseract.js library (Apache License 2.0). Reads text on a page, inside the browser. -->
+<script>/*TESS_MAIN*/</script>
+<script type="text/plain" id="tessWorkerCode">/*TESS_WORKER*/</script>
+<script type="text/plain" id="tessCoreCode">/*TESS_CORE*/</script>
+<script type="text/plain" id="tessLangData">/*TESS_LANG*/</script>
+
+<script>
+"use strict";
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const setStatus = (el, kind, text) => { el.className = kind ? "status " + kind : "status"; el.textContent = text || ""; };
+  const pad2 = (n, width) => String(n).padStart(Math.max(2, width || 2), "0");
+
+  // ---------------------------------------------------------- privacy lock test
+  let blockedByLock = false;
+  document.addEventListener("securitypolicyviolation", () => { blockedByLock = true; });
+  $("testLock").addEventListener("click", async () => {
+    const box = $("lockStatus");
+    setStatus(box, "ok", "Testing...");
+    blockedByLock = false;
+    let reached = false;
+    try {
+      // This sends no data. It only tries to open a public test website.
+      await fetch("https://example.com/", { mode: "no-cors", cache: "no-store" });
+      reached = true;
+    } catch (e) { reached = false; }
+    await new Promise((r) => setTimeout(r, 150));
+    if (!reached) setStatus(box, "ok", "✓ Blocked. The page tried to reach a website and the browser stopped it" +
+      (blockedByLock ? " because of the privacy lock." : "."));
+    else setStatus(box, "warn", "Warning: the page was able to reach the internet. The privacy lock is not working in this browser. " +
+      "Nothing you opened was sent, but please use a different browser (Chrome, Edge, Firefox or Safari).");
+  });
+
+  // ---------------------------------------------------------- settings
+  const MAX_PIXELS = 1900;        // longest side of a page picture (about 170 dots per inch on letter paper)
+  const TOP_OF_PAGE = 0.22;       // the printed "Name" line is looked for in this top share of the page
+  const FALLBACK_STRIP = 0.10;    // with no "Name" line found, cover this top share of a file's first page
+  const PAIR_SURE = 86, PAIR_MAYBE = 72;     // two neighbouring words against "first last" or "last first"
+  const ONE_SURE = 90, ONE_MAYBE = 80;       // one word against one part of a name (5 letters or more)
+  const OWNER_MIN = 68, OWNER_GAP = 8;       // choosing whose paper it is from the name line
+  const PRINTED_SHARE = 0.25;                // a word on this share of papers is printed text, not a name
+  const NAME_LABELS = new Set(["name", "names", "nane", "narne", "nama", "student", "studentname"]);
+  // Everyday words. A read word that is one of these only counts when it matches a listed name exactly.
+  const EVERYDAY = new Set(("about above after again against all also always and another any are around because been before being below " +
+    "between both but came can cannot come could did does done down during each early even every few find first " +
+    "for found from gave give goes going gone good great had has have her here him his how however into its just " +
+    "keep kind know known large last later least left less like little long look made make many may might more most " +
+    "much must near need never next not now often once one only other our out over part place put rather right said " +
+    "same saw say see seen shall she should show since small some soon still such take than that the their them then " +
+    "there these they thing think this those though three through time too took toward two under until upon use used " +
+    "very want was water way well went were what when where which while who why will with within without work would " +
+    "write year yes yet you your mass volume data table graph lab test trial result results answer question page date period class unit").split(" "));
+
+  // ---------------------------------------------------------- state
+  // page: { canvas, wPt, hPt, boxes, el, file, label, words, labelBox, nameTexts, starts, owner, wrap, head }
+  // box:  { x, y, w, h (shares of the page, 0 to 1), id, kind: "name" | "match" | "manual", sure, text, student }
+  let pages = [];
+  let history = [];
+  let nextId = 1;
+  let fileNumber = 0;
+  let students = [];
+  let checks = [];
+
+  const pdfjs = window.pdfjsLib;
+  if (pdfjs) pdfjs.GlobalWorkerOptions.workerSrc = "none";   // the reader code is already in this file
+
+  // ---------------------------------------------------------- words and names
+  const plain = (s) => s.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z]/g, "");
+
+  // How alike two words are, 0 to 100 (100 means the same letters in the same order).
+  function alike(a, b) {
+    if (!a.length || !b.length) return 0;
+    if (a === b) return 100;
+    let prev = new Array(b.length + 1).fill(0);
+    for (let i = 1; i <= a.length; i++) {
+      const cur = [0];
+      for (let j = 1; j <= b.length; j++) {
+        cur[j] = a[i - 1] === b[j - 1] ? prev[j - 1] + 1 : Math.max(prev[j], cur[j - 1]);
+      }
+      prev = cur;
+    }
+    return 200 * prev[b.length] / (a.length + b.length);
+  }
+  const best = (word, parts) => parts.reduce((m, p) => Math.max(m, alike(word, p)), 0);
+
+  function parseClassList(text) {
+    const list = [];
+    const seen = new Set();
+    for (let raw of text.split(/\r?\n/)) {
+      raw = raw.replace(/\t+/g, " ").trim();
+      if (!raw) continue;
+      const [main, ...nicks] = raw.split("/").map((s) => s.replace(/\s+/g, " ").trim()).filter(Boolean);
+      if (!main) continue;
+      let first, last;
+      const comma = main.split(",").map((s) => s.trim()).filter(Boolean);
+      if (comma.length === 2) { last = comma[0]; first = comma[1]; }
+      else {
+        const words = main.replace(/,/g, " ").split(/\s+/).filter(Boolean);
+        first = words.length > 1 ? words.slice(0, -1).join(" ") : words[0];
+        last = words.length > 1 ? words[words.length - 1] : "";
+      }
+      const full = (first + " " + last).trim();
+      if (seen.has(full.toLowerCase())) continue;
+      seen.add(full.toLowerCase());
+      const firsts = [...new Set([...first.split(/\s+/), ...nicks].map(plain).filter(Boolean))];
+      const lastParts = new Set([plain(last)]);
+      last.split(/[-\s]+/).forEach((p) => { if (plain(p).length >= 3) lastParts.add(plain(p)); });
+      list.push({ full, firsts, lasts: [...lastParts].filter(Boolean), label: "" });
+    }
+    const width = String(list.length).length;
+    list.forEach((s, i) => { s.label = "Student " + pad2(i + 1, width); });
+    return list;
+  }
+
+  // Find listed names among the words read on one page.
+  function findNames(words, printed) {
+    const finds = [];
+    const used = new Set();
+    const w = words.map((x) => plain(x.text));
+    const join = (i, j) => ({ x0: Math.min(words[i].x0, words[j].x0), y0: Math.min(words[i].y0, words[j].y0),
+                              x1: Math.max(words[i].x1, words[j].x1), y1: Math.max(words[i].y1, words[j].y1) });
+    for (let i = 0; i < words.length - 1; i++) {           // two words side by side
+      const a = w[i], b = w[i + 1];
+      if (words[i].line !== words[i + 1].line || a.length < 2 || b.length < 2 || (printed.has(a) && printed.has(b))) continue;
+      let top = 0, who = null;
+      for (const s of students) {
+        for (const [x, y] of [[a, b], [b, a]]) {
+          const sf = best(x, s.firsts), sl = best(y, s.lasts);
+          if (Math.min(sf, sl) >= 60 && (sf + sl) / 2 > top) { top = (sf + sl) / 2; who = s; }
+        }
+      }
+      if (who && top >= PAIR_MAYBE) {
+        finds.push({ ...join(i, i + 1), text: words[i].text + " " + words[i + 1].text, student: who, score: top, sure: top >= PAIR_SURE, pair: true });
+        used.add(i); used.add(i + 1);
+      }
+    }
+    for (let i = 0; i < words.length; i++) {               // single words
+      const a = w[i];
+      if (used.has(i) || a.length < 2 || printed.has(a)) continue;
+      const raw = words[i].text;
+      const capital = /^\p{Lu}/u.test(raw);
+      const everyday = EVERYDAY.has(a);
+      let top = 0, who = null, sure = false;
+      for (const s of students) {
+        for (const part of [...s.firsts, ...s.lasts]) {
+          const score = alike(a, part);
+          let ok, certain;
+          if (part.length <= 4 || everyday) { ok = score === 100 && (capital || part.length > 3); certain = false; }   // short names, everyday words: exact only
+          else { ok = score >= ONE_MAYBE; certain = score >= ONE_SURE; }
+          if (ok && score > top) { top = score; who = s; sure = certain; }
+        }
+      }
+      if (who) finds.push({ x0: words[i].x0, y0: words[i].y0, x1: words[i].x1, y1: words[i].y1, text: raw, student: who, score: top, sure, pair: false });
+    }
+    return finds;
+  }
+
+  function chooseOwner(texts, finds) {
+    const scores = students.map((s) => {
+      let top = 0;
+      for (const text of texts) {
+        const tokens = text.split(/[^A-Za-z'’-]+/).map(plain).filter((t) => t.length >= 2);
+        if (!tokens.length) continue;
+        const sf = Math.max(...tokens.map((t) => best(t, s.firsts)));
+        const sl = s.lasts.length ? Math.max(...tokens.map((t) => best(t, s.lasts))) : 0;
+        // Both names read: average them. Only one read clearly (a first name alone, or "O. Lastname"): still a fair guess.
+        top = Math.max(top, Math.min(sf, sl) >= 55 ? (sf + sl) / 2 : Math.max(sf, sl) >= 90 ? 72 : Math.max(sf, sl) * 0.62);
+      }
+      return { s, top };
+    }).sort((a, b) => b.top - a.top);
+    if (scores.length && scores[0].top >= OWNER_MIN && (scores.length === 1 || scores[0].top - scores[1].top >= OWNER_GAP)) return { student: scores[0].s, how: "line" };
+    return { student: null, how: "" };
+  }
+
+  // The area to cover around a printed "Name" label: the label, the line to its right, and room above for tall handwriting.
+  function nameRegion(lb) {
+    const h = Math.max(lb.y1 - lb.y0, 0.012);
+    const x0 = Math.max(0, lb.x0 - 0.01), y0 = Math.max(0, lb.y0 - 2.6 * h);
+    return { x: x0, y: y0, w: Math.min(1, lb.x0 + 0.5) - x0, h: Math.min(1, lb.y1 + 1.2 * h) - y0 };
+  }
+
+  // ---------------------------------------------------------- the page reader (Tesseract, built into this file)
+  let readers = null;
+  async function startReaders(n) {
+    if (readers) return readers;
+    const code = $("tessCoreCode").textContent + "\n;\n" + $("tessWorkerCode").textContent;
+    const url = URL.createObjectURL(new Blob([code], { type: "application/javascript" }));
+    // The language data is stored as punctuation marks, two per byte. Turn it back into bytes.
+    const marks = $("tessLangData").textContent.trim();
+    const value = {};
+    [..."!#$%()*+,;=?[]^_"].forEach((ch, i) => { value[ch] = i; });
+    const lang = new Uint8Array(marks.length >> 1);
+    for (let i = 0; i < lang.length; i++) lang[i] = (value[marks[2 * i]] << 4) | value[marks[2 * i + 1]];
+    readers = [];
+    for (let i = 0; i < n; i++) {
+      readers.push(await Tesseract.createWorker([{ code: "eng", data: lang }], 1, {
+        workerPath: url, workerBlobURL: false, cacheMethod: "none", gzip: true,
+        logger: () => {}, errorHandler: () => {},
+      }));
+    }
+    return readers;
+  }
+  const OUT = { text: true, blocks: true, hocr: false, tsv: false };
+  async function readPage(reader, page) {
+    const W = page.canvas.width, H = page.canvas.height;
+    const words = [];
+    for (const mode of ["3", "11"]) {          // 3 reads normal page layout; 11 hunts for scattered writing
+      await reader.setParameters({ tessedit_pageseg_mode: mode });
+      const { data } = await reader.recognize(page.canvas, {}, OUT);
+      let lineNo = 0;
+      for (const line of (data.lines || [])) {
+        lineNo++;
+        for (const wd of (line.words || [])) {
+          const t = (wd.text || "").trim();
+          if (!t) continue;
+          words.push({ text: t, x0: wd.bbox.x0 / W, y0: wd.bbox.y0 / H, x1: wd.bbox.x1 / W, y1: wd.bbox.y1 / H, line: mode + "-" + lineNo });
+        }
+      }
+    }
+    page.words = words;
+    const label = words.filter((x) => NAME_LABELS.has(plain(x.text)) && x.y1 < TOP_OF_PAGE).sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0)[0];
+    page.labelBox = label || null;
+    page.nameTexts = [];
+    if (label) {
+      const r = nameRegion(label);
+      const rect = { left: Math.floor(r.x * W), top: Math.floor(r.y * H), width: Math.max(20, Math.floor(r.w * W)), height: Math.max(10, Math.floor(r.h * H)) };
+      for (const mode of ["6", "7"]) {
+        await reader.setParameters({ tessedit_pageseg_mode: mode });
+        const { data } = await reader.recognize(page.canvas, { rectangle: rect }, { text: true, blocks: false, hocr: false, tsv: false });
+        page.nameTexts.push(data.text || "");
+      }
+      page.nameTexts.push(words.filter((x) => x.x1 > r.x && x.x0 < r.x + r.w && x.y1 > r.y && x.y0 < r.y + r.h).map((x) => x.text).join(" "));
+    }
+  }
+
+  async function findAll() {
+    if (!pages.length) return;
+    const st = $("findStatus"), bar = $("bar");
+    students = parseClassList($("names").value);
+    $("find").disabled = true;
+    bar.classList.remove("hidden"); bar.value = 0;
+    setStatus(st, "ok", "Starting the page reader...");
+    try {
+      const n = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1, pages.length));
+      const pool = await startReaders(n);
+      let next = 0, done = 0;
+      const todo = pages.filter((p) => !p.words);
+      setStatus(st, "ok", "Reading page 1 of " + todo.length + "...");
+      await Promise.all(pool.map(async (reader) => {
+        while (next < todo.length) {
+          const page = todo[next++];
+          await readPage(reader, page);
+          done++;
+          bar.value = 100 * done / todo.length;
+          setStatus(st, "ok", "Read " + done + " of " + todo.length + " pages...");
+        }
+      }));
+      placeBoxes();
+      const n2 = papers().length;
+      setStatus(st, checks.length ? "warn" : "ok", "Done. Found " + n2 + " student paper" + (n2 === 1 ? "" : "s") + ". " +
+        (checks.length ? checks.length + " thing" + (checks.length === 1 ? "" : "s") + " to check in step 4." : "Now look through every page in step 4."));
+    } catch (err) {
+      setStatus(st, "warn", "The page reader could not run in this browser (" + ((err && err.message) || err) + "). You can still cover names by dragging boxes in step 4.");
+    }
+    bar.classList.add("hidden");
+    $("find").disabled = false;
+  }
+  $("find").addEventListener("click", findAll);
+
+  // The papers: each starts at a page marked "starts", and runs to the page before the next start.
+  function papers() {
+    const list = [];
+    for (const p of pages) {
+      if (p.starts || !list.length) list.push({ pages: [p] });
+      else list[list.length - 1].pages.push(p);
+    }
+    return list;
+  }
+
+  // After reading: decide where students start, cover name lines and listed names, choose owners.
+  function placeBoxes() {
+    const split = $("optSplit").checked;
+    let lastFile = null;
+    for (const p of pages) {
+      p.boxes = p.boxes.filter((b) => b.kind === "manual");
+      p.starts = p.file !== lastFile || (split && !!p.labelBox);
+      lastFile = p.file;
+    }
+    const all = papers();
+    // Words that show up on many papers are printed on the worksheet, not names.
+    const seen = new Map();
+    for (const paper of all) {
+      const set = new Set();
+      paper.pages.forEach((p) => (p.words || []).forEach((x) => { const t = plain(x.text); if (t.length >= 3) set.add(t); }));
+      set.forEach((t) => seen.set(t, (seen.get(t) || 0) + 1));
+    }
+    const listed = new Set(students.flatMap((s) => [...s.firsts, ...s.lasts]));
+    const printed = new Set();
+    if (all.length >= 4) seen.forEach((c, t) => { if (c / all.length >= PRINTED_SHARE && !(listed.has(t) && c / all.length < 0.6)) printed.add(t); });
+
+    checks = [];
+    for (const paper of all) {
+      const first = paper.pages[0];
+      const finds = [];
+      for (const p of paper.pages) {
+        if (!p.words) continue;
+        const kept = [];
+        for (const f of findNames(p.words, printed)) {
+          // The page is read twice, so the same word can turn up twice. Keep one box for it.
+          const twin = kept.find((k) => Math.min(k.x1, f.x1) - Math.max(k.x0, f.x0) > 0.6 * Math.min(k.x1 - k.x0, f.x1 - f.x0) &&
+                                        Math.min(k.y1, f.y1) - Math.max(k.y0, f.y0) > 0.6 * Math.min(k.y1 - k.y0, f.y1 - f.y0));
+          if (twin) continue;
+          kept.push(f);
+          finds.push(f);
+          const padX = 0.004, padY = 0.003;
+          const b = { x: f.x0 - padX, y: f.y0 - padY, w: f.x1 - f.x0 + 2 * padX, h: f.y1 - f.y0 + 2 * padY, id: nextId++, kind: "match", sure: f.sure, text: f.text, student: f.student };
+          p.boxes.push(b);
+          if (!f.sure) checks.push({ page: p, box: b, what: "A guess: looks like " + f.student.full + ". Check nothing useful is hidden.", read: f.text });
+        }
+      }
+      if (first.labelBox) first.boxes.push({ ...nameRegion(first.labelBox), id: nextId++, kind: "name", sure: true });
+      else if (first.words) {
+        first.boxes.push({ x: 0, y: 0, w: 1, h: FALLBACK_STRIP, id: nextId++, kind: "name", sure: false });
+        checks.push({ page: first, what: "No printed \"Name\" line was found, so the top strip of the page was covered instead. Fix it if the name is somewhere else.", read: "" });
+      }
+      if (students.length && first.words) {
+        const pick = chooseOwner(first.nameTexts || [], finds);
+        first.owner = pick.student;
+        if (!pick.student) checks.push({ page: first, what: "Could not tell whose paper this is. Choose the student from the menu above the page.", read: (first.nameTexts || []).map((t) => t.trim()).filter(Boolean)[0] || "" });
+      }
+    }
+    const count = new Map();
+    all.forEach((paper) => { const o = paper.pages[0].owner; if (o) count.set(o, (count.get(o) || 0) + 1); });
+    all.forEach((paper) => { const o = paper.pages[0].owner; if (o && count.get(o) > 1) checks.push({ page: paper.pages[0], what: "More than one paper was matched to " + o.full + ". Please check.", read: "" }); });
+    history = [];
+    refresh();
+  }
+
+  // ---------------------------------------------------------- showing pages
+  function paperLabel(first, index, total) {
+    if (first.owner) return first.owner.label;
+    return (students.length ? "Unidentified " : "Paper ") + pad2(index, String(total).length);
+  }
+
+  function refresh() {
+    const all = papers();
+    let unknown = 0;
+    const width = String(all.length).length;
+    for (const paper of all) {
+      const first = paper.pages[0];
+      if (!first.owner) unknown++;
+      const label = first.owner ? first.owner.label : (students.length ? "Unidentified " : "Paper ") + pad2(students.length ? unknown : all.indexOf(paper) + 1, width);
+      paper.pages.forEach((p) => { p.paperLabel = label; });
+    }
+    pages.forEach((p, i) => {
+      p.number = i + 1;
+      p.head.textContent = "";
+      p.paperHead.classList.toggle("hidden", !p.starts);
+      if (p.starts) {
+        p.paperHead.textContent = "";
+        const t = document.createElement("b");
+        t.textContent = p.paperLabel;
+        p.paperHead.appendChild(t);
+        if (students.length) {
+          const sel = document.createElement("select");
+          sel.setAttribute("aria-label", "Whose paper is this");
+          const none = document.createElement("option");
+          none.value = ""; none.textContent = "Whose paper? (not known)";
+          sel.appendChild(none);
+          students.forEach((s, k) => { const o = document.createElement("option"); o.value = String(k); o.textContent = s.label + ": " + s.full; if (p.owner === s) o.selected = true; sel.appendChild(o); });
+          sel.addEventListener("change", () => { p.owner = sel.value === "" ? null : students[Number(sel.value)]; refresh(); });
+          p.paperHead.appendChild(sel);
+        }
+      }
+      const name = document.createElement("span");
+      name.textContent = "Page " + p.number + " (" + p.label + ")";
+      const right = document.createElement("span");
+      if (i > 0) {
+        const lab = document.createElement("label");
+        const cb = document.createElement("input");
+        cb.type = "checkbox"; cb.checked = !!p.starts;
+        cb.addEventListener("change", () => { p.starts = cb.checked; if (!cb.checked) p.owner = null; refresh(); });
+        lab.append(cb, document.createTextNode(" A new student starts here "));
+        right.appendChild(lab);
+      }
+      const clear = document.createElement("button");
+      clear.type = "button"; clear.className = "ghost"; clear.textContent = "Remove boxes on this page";
+      clear.addEventListener("click", () => { p.boxes = []; refresh(); });
+      right.appendChild(clear);
+      p.head.append(name, right);
+      drawBoxes(p);
+    });
+    // check list
+    checks = checks.filter((c) => pages.includes(c.page) && (!c.box || c.page.boxes.includes(c.box)));
+    const tb = $("checkTable");
+    tb.textContent = "";
+    for (const c of checks) {
+      const tr = document.createElement("tr");
+      const cells = [String(c.page.number), c.what, c.read || ""].map((t) => { const td = document.createElement("td"); td.textContent = t; return td; });
+      const go = document.createElement("td");
+      const btn = document.createElement("button");
+      btn.type = "button"; btn.className = "ghost"; btn.textContent = "Show";
+      btn.addEventListener("click", () => c.page.wrap.scrollIntoView({ behavior: "smooth", block: "start" }));
+      go.appendChild(btn);
+      tr.append(...cells, go);
+      tb.appendChild(tr);
+    }
+    $("checkBox").classList.toggle("hidden", checks.length === 0);
+    $("checkSummary").textContent = "Things to check (" + checks.length + ")";
+    if (checks.length) $("checkBox").open = true;
+    updateCount();
+  }
+
+  function updateCount() {
+    const n = pages.reduce((s, p) => s + p.boxes.length, 0);
+    const k = papers().length;
+    $("count").textContent = pages.length + " page" + (pages.length === 1 ? "" : "s") + ", " + k + " paper" + (k === 1 ? "" : "s") + ", " + n + " box" + (n === 1 ? "" : "es");
+    $("undo").disabled = history.length === 0;
+    $("work").classList.toggle("hidden", pages.length === 0);
+  }
+
+  function addPage(canvas, wPt, hPt, label, file) {
+    const page = { canvas, wPt, hPt, boxes: [], label, file, words: null, labelBox: null, nameTexts: [], starts: false, owner: null };
+    page.starts = !pages.length || pages[pages.length - 1].file !== file;
+    const wrap = document.createElement("div");
+    wrap.className = "pagewrap";
+    page.paperHead = document.createElement("div");
+    page.paperHead.className = "paperhead hidden";
+    page.head = document.createElement("div");
+    page.head.className = "pagehead";
+    const holder = document.createElement("div");
+    holder.className = "page";
+    holder.appendChild(canvas);
+    wrap.append(page.paperHead, page.head, holder);
+    $("pages").appendChild(wrap);
+    page.el = holder; page.wrap = wrap;
+    attachDrawing(page);
+    pages.push(page);
+  }
+
+  function drawBoxes(page) {
+    page.el.querySelectorAll(".box").forEach((b) => b.remove());
+    page.boxes.forEach((b) => {
+      const d = document.createElement("div");
+      d.className = "box" + (b.sure === false ? " maybe" : "") + (b.kind === "name" ? " name" : "");
+      d.title = "Click to remove this box";
+      d.style.left = (b.x * 100) + "%"; d.style.top = (b.y * 100) + "%";
+      d.style.width = (b.w * 100) + "%"; d.style.height = (b.h * 100) + "%";
+      if (b.kind === "name" && page.starts) { const tag = document.createElement("span"); tag.className = "tag"; tag.textContent = page.paperLabel || ""; d.appendChild(tag); }
+      d.addEventListener("pointerdown", (e) => e.stopPropagation());
+      d.addEventListener("click", (e) => { e.stopPropagation(); page.boxes = page.boxes.filter((x) => x !== b); refresh(); });
+      page.el.appendChild(d);
+    });
+  }
+
+  function attachDrawing(page) {
+    const el = page.el;
+    let start = null, draft = null;
+    const pos = (e) => {
+      const r = el.getBoundingClientRect();
+      return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) };
+    };
+    el.addEventListener("pointerdown", (e) => {
+      if (e.button !== undefined && e.button !== 0) return;
+      start = pos(e);
+      draft = document.createElement("div");
+      draft.className = "box draft";
+      el.appendChild(draft);
+      try { el.setPointerCapture(e.pointerId); } catch (err) {}
+      e.preventDefault();
+    });
+    el.addEventListener("pointermove", (e) => {
+      if (!start) return;
+      const p = pos(e);
+      draft.style.left = (Math.min(start.x, p.x) * 100) + "%"; draft.style.top = (Math.min(start.y, p.y) * 100) + "%";
+      draft.style.width = (Math.abs(p.x - start.x) * 100) + "%"; draft.style.height = (Math.abs(p.y - start.y) * 100) + "%";
+    });
+    el.addEventListener("pointerup", (e) => {
+      if (!start) return;
+      const p = pos(e);
+      const b = { x: Math.min(start.x, p.x), y: Math.min(start.y, p.y), w: Math.abs(p.x - start.x), h: Math.abs(p.y - start.y) };
+      start = null; draft.remove(); draft = null;
+      if (b.w < 0.01 || b.h < 0.004) return;       // ignore accidental clicks
+      const group = nextId++;
+      for (const t of ($("everyPage").checked ? pages : [page])) t.boxes.push({ ...b, id: group, kind: "manual", sure: true });
+      history.push(group);
+      refresh();
+    });
+    el.addEventListener("pointercancel", () => { if (draft) draft.remove(); start = null; draft = null; });
+  }
+
+  $("undo").addEventListener("click", () => {
+    const group = history.pop();
+    if (group === undefined) return;
+    for (const p of pages) p.boxes = p.boxes.filter((b) => b.id !== group);
+    refresh();
+  });
+
+  // ---------------------------------------------------------- opening files (all local)
+  async function openPdf(file, tag) {
+    const data = new Uint8Array(await file.arrayBuffer());
+    const doc = await pdfjs.getDocument({ data, isEvalSupported: false, useSystemFonts: true,
+      disableFontFace: true, disableAutoFetch: true, disableStream: true, disableRange: true, enableXfa: false }).promise;
+    for (let i = 1; i <= doc.numPages; i++) {
+      const pg = await doc.getPage(i);
+      const base = pg.getViewport({ scale: 1 });
+      const vp = pg.getViewport({ scale: MAX_PIXELS / Math.max(base.width, base.height) });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(vp.width); canvas.height = Math.round(vp.height);
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await pg.render({ canvasContext: ctx, viewport: vp, annotationMode: 0 }).promise;
+      addPage(canvas, base.width, base.height, tag + ", page " + i + " of " + doc.numPages, tag);
+      pg.cleanup();
+    }
+    await doc.destroy();
+  }
+  async function openImage(file, tag) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      await new Promise((ok, bad) => { img.onload = ok; img.onerror = () => bad(new Error("could not read the picture")); img.src = url; });
+      const scale = Math.min(1, MAX_PIXELS / Math.max(img.naturalWidth, img.naturalHeight));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(img.naturalWidth * scale); canvas.height = Math.round(img.naturalHeight * scale);
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const portrait = canvas.height >= canvas.width;
+      const ratio = Math.min(canvas.width, canvas.height) / Math.max(canvas.width, canvas.height);
+      addPage(canvas, portrait ? 792 * ratio : 792, portrait ? 792 : 792 * ratio, tag + ", photo", tag);
+    } finally { URL.revokeObjectURL(url); }
+  }
+  $("files").addEventListener("change", async (e) => {
+    const list = [...e.target.files];
+    const st = $("openStatus");
+    let opened = 0;
+    const problems = [];
+    for (const f of list) {
+      fileNumber++;
+      const tag = "File " + pad2(fileNumber);
+      setStatus(st, "ok", "Opening file " + (opened + problems.length + 1) + " of " + list.length + "...");
+      try {
+        if (/\.pdf$/i.test(f.name) || f.type === "application/pdf") await openPdf(f, tag);
+        else if (/^image\/(jpeg|png)$/.test(f.type) || /\.(jpe?g|png)$/i.test(f.name)) await openImage(f, tag);
+        else throw new Error("not a PDF, JPG or PNG");
+        opened++;
+      } catch (err) {
+        const why = /password/i.test(String(err && err.message)) ? "it is locked with a password" : (err && err.message) || "unknown problem";
+        problems.push(tag + " (" + why + ")");
+      }
+      refresh();
+    }
+    if (problems.length) setStatus(st, "warn", "Opened " + opened + " of " + list.length + " files. Could not open: " + problems.join(", ") + ".");
+    else setStatus(st, "ok", "Opened " + opened + " file" + (opened === 1 ? "" : "s") + " on this computer. Nothing was uploaded. Next: press \"Find names\".");
+    e.target.value = "";
+  });
+
+  $("namesFile").addEventListener("change", async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    const text = await f.text();
+    const lines = text.split(/\r?\n/).map((line) => {
+      if (!/[,;\t]/.test(line) || !/\.csv$/i.test(f.name)) return line;
+      const cells = line.split(/[;\t]|,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map((c) => c.replace(/^"|"$/g, "").trim());
+      if (cells.length >= 2 && cells[0] && cells[1] && !/\d/.test(cells[0] + cells[1])) return cells[1] + " " + cells[0];
+      return cells[0];
+    });
+    const box = $("names");
+    box.value = (box.value.trim() ? box.value.replace(/\s+$/, "") + "\n" : "") + lines.filter((l) => l.trim()).join("\n");
+    e.target.value = "";
+  });
+
+  // ---------------------------------------------------------- made-up pages
+  function samplePage(name, lines, withHeader) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1275; canvas.height = 1650;
+    const c = canvas.getContext("2d");
+    c.fillStyle = "#fff"; c.fillRect(0, 0, canvas.width, canvas.height);
+    c.strokeStyle = "#b9c8e0"; c.lineWidth = 1.5;
+    for (let y = 400; y < 1560; y += 70) { c.beginPath(); c.moveTo(100, y); c.lineTo(1175, y); c.stroke(); }
+    const hand = "italic 44px 'Segoe Print', 'Bradley Hand', 'Comic Sans MS', 'Segoe UI', sans-serif";
+    if (withHeader) {
+      c.fillStyle = "#222"; c.font = "36px Arial, Helvetica, sans-serif";
+      c.fillText("Name: ____________________________", 100, 170);
+      c.fillText("Lab reflection (made-up example)", 100, 280);
+      c.fillStyle = "#1b2f7a"; c.font = hand;
+      c.fillText(name, 240, 160);
+    }
+    c.fillStyle = "#1b2f7a"; c.font = hand;
+    lines.forEach((t, i) => c.fillText(t, 110, 390 + i * 70));
+    return canvas;
+  }
+  $("sample").addEventListener("click", () => {
+    $("names").value = "Zephyr Quillon\nBrindle, Tavish / Tav\nOndine Farrow-Vale";
+    fileNumber++;
+    const tag = "File " + pad2(fileNumber);
+    const add = (c, n) => addPage(c, 612, 792, tag + ", made-up page " + n + " of 3", tag);
+    add(samplePage("Zephyr Quillon", ["My partner Tavish and I mixed baking soda", "and vinegar in a sealed bag. The bag puffed", "up, so a gas was made."], true), 1);
+    add(samplePage("", ["Ondine thinks our volume was low because", "the bag leaked. Next time we will seal it."], false), 2);
+    add(samplePage("Ondine Farrow-Vale", ["Zephyr Quillon and I saw the same thing.", "Our bag also leaked a little."], true), 3);
+    setStatus($("openStatus"), "ok", "These three pages and the class list are invented. Next: press \"Find names\".");
+    refresh();
+  });
+
+  $("clearAll").addEventListener("click", () => {
+    pages = []; history = []; checks = []; fileNumber = 0; students = [];
+    $("pages").textContent = ""; $("names").value = "";
+    ["openStatus", "saveStatus", "findStatus"].forEach((id) => setStatus($(id)));
+    refresh();
+  });
+
+  // ---------------------------------------------------------- saving
+  function flatten(page) {
+    const out = document.createElement("canvas");
+    out.width = page.canvas.width; out.height = page.canvas.height;
+    const c = out.getContext("2d");
+    c.drawImage(page.canvas, 0, 0);
+    let stamped = false;
+    for (const b of page.boxes) {
+      const x = Math.floor(b.x * out.width), y = Math.floor(b.y * out.height), w = Math.ceil(b.w * out.width), h = Math.ceil(b.h * out.height);
+      c.fillStyle = "#000";
+      c.fillRect(x, y, w, h);
+      if (b.kind === "name" && page.starts && !stamped) {
+        const size = Math.max(14, Math.min(Math.floor(h * 0.5), 44));
+        c.fillStyle = "#fff"; c.font = "600 " + size + "px Arial, Helvetica, sans-serif"; c.textBaseline = "middle";
+        c.fillText(page.paperLabel || "name removed", x + size / 2, y + h / 2, w - size);
+        stamped = true;
+      }
+    }
+    return out;
+  }
+  const jpegBytes = (canvas) => new Promise((ok, bad) => canvas.toBlob(
+    async (blob) => blob ? ok(new Uint8Array(await blob.arrayBuffer())) : bad(new Error("could not make the picture")), "image/jpeg", 0.85));
+
+  // A PDF that holds only pictures of the pages: no hidden text, no author, no file history.
+  async function buildPdf(list) {
+    const enc = new TextEncoder();
+    const parts = [];
+    const offsets = [];
+    let size = 0;
+    const put = (x) => { const b = typeof x === "string" ? enc.encode(x) : x; parts.push(b); size += b.length; };
+    const obj = (n, body) => { offsets[n] = size; put(n + " 0 obj\n" + body + "\nendobj\n"); };
+    const num = (v) => (Math.round(v * 100) / 100).toString();
+    put("%PDF-1.4\n"); put(new Uint8Array([37, 226, 227, 207, 211, 10]));
+    const n = list.length;
+    const kids = list.map((_, i) => (3 + i * 3) + " 0 R");
+    obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    obj(2, "<< /Type /Pages /Count " + n + " /Kids [" + kids.join(" ") + "] >>");
+    for (let i = 0; i < n; i++) {
+      const p = list[i];
+      const flat = flatten(p);
+      const jpg = await jpegBytes(flat);
+      const pageNo = 3 + i * 3, imgNo = pageNo + 1, conNo = pageNo + 2;
+      obj(pageNo, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + num(p.wPt) + " " + num(p.hPt) + "] " +
+        "/Resources << /XObject << /Im0 " + imgNo + " 0 R >> >> /Contents " + conNo + " 0 R >>");
+      offsets[imgNo] = size;
+      put(imgNo + " 0 obj\n<< /Type /XObject /Subtype /Image /Width " + flat.width + " /Height " + flat.height +
+        " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + jpg.length + " >>\nstream\n");
+      put(jpg); put("\nendstream\nendobj\n");
+      const content = "q " + num(p.wPt) + " 0 0 " + num(p.hPt) + " 0 0 cm /Im0 Do Q";
+      obj(conNo, "<< /Length " + content.length + " >>\nstream\n" + content + "\nendstream");
+    }
+    const total = 3 + n * 3;
+    const xref = size;
+    let table = "xref\n0 " + total + "\n0000000000 65535 f \n";
+    for (let i = 1; i < total; i++) table += String(offsets[i]).padStart(10, "0") + " 00000 n \n";
+    put(table);
+    put("trailer\n<< /Size " + total + " /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF\n");
+    const out = new Uint8Array(size);
+    let at = 0;
+    for (const b of parts) { out.set(b, at); at += b.length; }
+    return out;
+  }
+
+  // A plain zip file (no compression; the pictures inside are already compressed).
+  const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  function crc32(bytes) { let c = 0xFFFFFFFF; for (let i = 0; i < bytes.length; i++) c = CRC[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+  function buildZip(files) {
+    const enc = new TextEncoder();
+    const chunks = [], central = [];
+    let offset = 0;
+    for (const f of files) {
+      const name = enc.encode(f.name), crc = crc32(f.data);
+      const local = new DataView(new ArrayBuffer(30));
+      local.setUint32(0, 0x04034b50, true); local.setUint16(4, 20, true); local.setUint16(6, 0x0800, true);
+      local.setUint16(8, 0, true); local.setUint16(10, 0, true); local.setUint16(12, 0x21, true);
+      local.setUint32(14, crc, true); local.setUint32(18, f.data.length, true); local.setUint32(22, f.data.length, true);
+      local.setUint16(26, name.length, true); local.setUint16(28, 0, true);
+      chunks.push(new Uint8Array(local.buffer), name, f.data);
+      const cen = new DataView(new ArrayBuffer(46));
+      cen.setUint32(0, 0x02014b50, true); cen.setUint16(4, 20, true); cen.setUint16(6, 20, true); cen.setUint16(8, 0x0800, true);
+      cen.setUint16(10, 0, true); cen.setUint16(12, 0, true); cen.setUint16(14, 0x21, true);
+      cen.setUint32(16, crc, true); cen.setUint32(20, f.data.length, true); cen.setUint32(24, f.data.length, true);
+      cen.setUint16(28, name.length, true); cen.setUint32(42, offset, true);
+      central.push(new Uint8Array(cen.buffer), name);
+      offset += 30 + name.length + f.data.length;
+    }
+    const cenSize = central.reduce((s, b) => s + b.length, 0);
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+    end.setUint32(12, cenSize, true); end.setUint32(16, offset, true);
+    return new Blob([...chunks, ...central, new Uint8Array(end.buffer)], { type: "application/zip" });
+  }
+
+  function download(blob, name) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+  const safeName = (t) => t.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").trim() || "student";
+
+  function warnings() {
+    const bare = papers().filter((p) => !p.pages[0].boxes.length).length;
+    const total = pages.reduce((s, p) => s + p.boxes.length, 0);
+    if (!total) return " Note: no boxes were drawn, so nothing is covered.";
+    if (bare) return " Note: " + bare + " paper" + (bare === 1 ? " has" : "s have") + " no box on the first page. Check that this is what you want.";
+    return "";
+  }
+  async function saving(job) {
+    const st = $("saveStatus");
+    if (!pages.length) return;
+    ["saveZip", "saveOne", "saveKey"].forEach((id) => { $(id).disabled = true; });
+    setStatus(st, "ok", "Making the clean copies...");
+    try { const done = await job(); const w = warnings(); setStatus(st, w ? "warn" : "ok", done + w + " Open the result and check it before you share it."); }
+    catch (err) { setStatus(st, "warn", "Could not save: " + ((err && err.message) || "unknown problem")); }
+    ["saveZip", "saveOne", "saveKey"].forEach((id) => { $(id).disabled = false; });
+  }
+  $("saveZip").addEventListener("click", () => saving(async () => {
+    refresh();
+    const files = [];
+    const used = new Map();
+    for (const paper of papers()) {
+      let base = safeName(paper.pages[0].paperLabel);
+      used.set(base, (used.get(base) || 0) + 1);
+      if (used.get(base) > 1) base += " (" + used.get(base) + ")";
+      files.push({ name: base + ".pdf", data: await buildPdf(paper.pages) });
+    }
+    download(buildZip(files), "redacted-papers.zip");
+    return "Saved redacted-papers.zip to your Downloads folder, with " + files.length + " PDF" + (files.length === 1 ? "" : "s") + " inside.";
+  }));
+  $("saveOne").addEventListener("click", () => saving(async () => {
+    refresh();
+    download(new Blob([await buildPdf(pages)], { type: "application/pdf" }), "redacted-pages.pdf");
+    return "Saved redacted-pages.pdf to your Downloads folder.";
+  }));
+  $("saveKey").addEventListener("click", () => {
+    refresh();
+    const q = (t) => '"' + String(t).replace(/"/g, '""') + '"';
+    const rows = [["label", "student", "first page", "pages"].map(q).join(",")];
+    for (const paper of papers()) {
+      const f = paper.pages[0];
+      rows.push([f.paperLabel, f.owner ? f.owner.full : "", f.number, paper.pages.length].map(q).join(","));
+    }
+    download(new Blob(["﻿" + rows.join("\r\n") + "\r\n"], { type: "text/csv;charset=utf-8" }), "PRIVATE-key-who-is-who.csv");
+    setStatus($("saveStatus"), "warn", "Saved PRIVATE-key-who-is-who.csv to your Downloads folder. It contains real names. Keep it private.");
+  });
+
+  if (!pdfjs) setStatus($("openStatus"), "warn", "The PDF opener did not start in this browser. Photos (JPG, PNG) will still work. Try Chrome, Edge or Firefox for PDFs.");
+  refresh();
+})();
+</script>
+</body>
+</html>

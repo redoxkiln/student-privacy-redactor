@@ -1,6 +1,7 @@
 # Student red-team review
 
-Date: 2026-12-03. Reviewed: `redactor.html`, `README.md`, `LICENSE`, `NOTICE`.
+Date: 2026-12-03. Reviewed: `redactor.html`, `pdf-redactor.html`, `scanned-pages/scan_redactor.py`,
+`build/`, `README.md`, `LICENSE`, `NOTICE`.
 
 The question: if a student found this repository, could they learn anything about a real
 school, real people, or real tests, or gain any edge in a class?
@@ -12,13 +13,18 @@ school, real people, or real tests, or gain any edge in a class?
 | Hints about how any teacher writes tests | None. |
 | Example data | All invented, with deliberately fanciful names. No phone number, no class period. |
 | Student-facing use | None. It is a teacher tool. A student who used it would only hide names in their own text. |
-| Could the tool leak what a teacher pastes in | No. The page blocks all internet use, saves nothing, and was tested making zero web requests. |
+| Could the tools leak what a teacher opens | No. Both web pages block all internet use and were tested making zero web requests. The Windows program has no code that uses the internet. |
+| Anything copied from a real class | No. The scanned-pages tools were written from scratch. Test pages and class lists were invented. No real template layout, course label or file name is in the code. |
+| Saved files | The clean PDFs are pictures only, with no hidden text and no author. Lists that contain real names are saved separately and marked PRIVATE. |
 
 ## Risks that remain, and how they are handled
 
 - **A teacher trusts it too much.** The tool can miss a name that is not on the list. The page and
   the README both say to read the cleaned text before pasting it anywhere, and the tool suggests
   possible missed names.
+- **Handwriting the reader cannot read.** The page reader misses some handwritten names. The
+  printed "Name" line is covered without reading it, guesses are listed for the teacher, and
+  the teacher can add boxes by hand.
 - **Details that identify a student without a name** (for example, "the only student who uses a
   wheelchair"). No tool can catch these. The README says it is a helper, not a guarantee.
 
