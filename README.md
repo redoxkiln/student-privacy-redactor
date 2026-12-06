@@ -55,11 +55,46 @@ It works through a whole folder in one go, without a browser tab open.
 
 1. Open the **Releases** section on the right of this page and download
    `StudentPrivacyRedactorSetup.exe`.
-2. Double-click it. Windows may show a blue "Windows protected your PC" box, because this
-   is a free personal project without a paid publisher certificate. Click **More info**,
-   then **Run anyway**.
+2. Double-click the downloaded file. Windows will probably show a blue box. See
+   "The blue Windows box" just below for what to click.
 3. Open **Student Privacy Redactor**. Choose the folder of scans, your class list, and
    where to save. Press **Start**.
+
+### The blue Windows box
+
+When you open the installer, Windows will probably show a blue box that says
+**"Windows protected your PC"**. This is expected. Here is what to do:
+
+1. In the blue box, find the small underlined words **More info**, under the first
+   paragraph. Click them.
+2. The box now shows the program's name and a new button, **Run anyway**. Click it.
+3. The installer opens. Click **Next** until it finishes.
+
+If you only see a **Don't run** button, you have not clicked **More info** yet.
+
+**Why does Windows show this?** Windows shows the blue box for any program whose maker has
+not bought a yearly certificate from a certificate company. This is a free personal
+project, so it has none. The box means "Windows does not know this publisher". It does
+not mean anything harmful was found.
+
+**How do I know it is safe?** You do not have to take my word for it:
+
+- **Everything is in the open.** The program's code is on this page for anyone to read. It
+  is one file, `scanned-pages/scan_redactor.py`.
+- **GitHub builds the installer, not me.** GitHub puts the installer together from the code
+  on this page, following the steps in `.github/workflows/windows-installer.yml`. Nothing
+  is added by hand. You can see each build under the **Actions** tab.
+- **Your antivirus still checks it.** Clicking **Run anyway** does not switch off Windows
+  Security or any other antivirus. To check it yourself first, right-click the downloaded
+  file and choose **Scan with Microsoft Defender**.
+- **It does not use the internet.** After it is installed you can turn off Wi-Fi and it
+  works the same.
+- **Only download it from this page.** A copy from anywhere else may not be the same file.
+
+If you would rather not install anything, or your school computer does not allow it, use
+`pdf-redactor.html` instead. It does the same job in your browser with nothing to install.
+
+### Using it
 
 A whole class at once is fine, for example 60 students' work as 60 separate scans or as
 one long PDF. The bar shows which page it is on and about how long is left. Large batches
