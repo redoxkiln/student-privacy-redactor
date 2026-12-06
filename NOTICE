@@ -1,7 +1,20 @@
 Student Privacy Redactor
 Copyright 2026 Andrew Irvine
 
-Licensed under the Apache License, Version 2.0 (see LICENSE).
+Andrew Irvine's own work in this repository (the text, prompts, code and designs
+he wrote) is licensed under the Creative Commons
+Attribution-NonCommercial-ShareAlike 4.0 International License (CC BY-NC-SA
+4.0). The full license is in LICENSE. In short: you may use, share and adapt it
+if you credit Andrew Irvine, you may not use it for commercial purposes such as
+selling it, and you must share any adapted version under the same license.
+
+This license covers only Andrew Irvine's own work. The third-party components
+listed below are not covered by it. Each keeps its own license, and its notices
+must be kept.
+
+Earlier versions of this project, published before December 6, 2026, were
+released under the Apache License 2.0. Copies obtained under those terms keep
+them.
 
 This project includes or uses these open-source works, each under its own license:
 
@@ -18,5 +31,8 @@ Inside the Windows program:
 - RapidFuzz. MIT License.
 - Pillow. MIT-CMU (HPND) License.
 - Python. Python Software Foundation License.
+- PyInstaller bootloader. GPL 2.0 or later with the PyInstaller bootloader
+  exception, which allows distributing it inside other programs.
+- Inno Setup (setup program). Inno Setup License.
 
 The authors of these works have not reviewed or endorsed this project.
