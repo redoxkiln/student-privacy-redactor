@@ -1,12 +1,26 @@
 Student Privacy Redactor
 Copyright 2026 Andrew Irvine
 
-Andrew Irvine's own work in this repository (the text, prompts, code and designs
-he wrote) is licensed under the Creative Commons
-Attribution-NonCommercial-ShareAlike 4.0 International License (CC BY-NC-SA
-4.0). The full license is in LICENSE. In short: you may use, share and adapt it
-if you credit Andrew Irvine, you may not use it for commercial purposes such as
-selling it, and you must share any adapted version under the same license.
+Andrew Irvine's own work in this repository is licensed in two parts:
+
+- Software (HTML, JavaScript, Python and other code, and the apps built from
+  it) is licensed under the PolyForm Noncommercial License 1.0.0. The full
+  license is in LICENSE.
+- Written materials (guides, worksheets, prompts, checklists and other docs)
+  are licensed under the Creative Commons Attribution-NonCommercial-ShareAlike
+  4.0 International License (CC BY-NC-SA 4.0). The full license is in
+  LICENSE-CC-BY-NC-SA-4.0.txt.
+
+In short: teachers, schools (public or private), districts, nonprofits and
+students may use, share and adapt all of it for free, with credit to Andrew
+Irvine. Nobody may sell it or use it for other commercial purposes. To ask
+about a use that does not fit, open an issue on GitHub. This summary is not
+the license; the license texts control.
+
+Software in this repository published before December 7, 2026 was released
+under CC BY-NC-SA 4.0. Copies obtained under those terms keep them.
+
+Required Notice: Copyright 2026 Andrew Irvine (https://github.com/redoxkiln)
 
 This license covers only Andrew Irvine's own work. The third-party components
 listed below are not covered by it. Each keeps its own license, and its notices
