@@ -1,8 +1,8 @@
 """Student Privacy Redactor for scanned pages.
 
 For teachers. Personal project. Not affiliated with or endorsed by any school.
-Copyright 2026 Andrew Irvine. Licensed under the Creative Commons
-Attribution-NonCommercial-ShareAlike 4.0 International License (CC BY-NC-SA 4.0).
+Copyright 2026 Andrew Irvine. Licensed under the PolyForm Noncommercial
+License 1.0.0 (https://polyformproject.org/licenses/noncommercial/1.0.0).
 
 Covers student names on scanned or handwritten work (PDF files or photos) with
 solid black boxes, and saves clean copies. Everything runs on this computer.
