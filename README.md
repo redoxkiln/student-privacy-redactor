@@ -34,7 +34,10 @@ on, dates. It lists capitalized words that might be names you forgot.
 4. Press **Find names**. The tool:
    - finds the printed "Name" line on each page and covers it with a black box
    - starts a new student at every page that has a "Name" line
+   - covers the line beside any "Name:", "Partner:" or "By:" label, on any page
    - covers words that look like a name on your class list, even when misspelled
+   - looks harder for the name of the student whose paper it is
+   - leaves chemical formulas such as MnO4- alone
    - works out whose paper each one is, and writes the label in the box
 5. Check every page. Drag to add a box, click a box to remove it. Guesses have an orange
    edge and are listed under "Things to check".
@@ -46,6 +49,27 @@ or copied out. They carry no author name or file history.
 **Handwriting is hard to read, for people and for computers.** The page reader will miss
 some handwritten names. That is why the "Name" line is always covered, why guesses are
 listed for you, and why you should look at every page before sharing.
+
+## A whole class of files from your learning platform
+
+If you download a whole class's submissions at once, you get a zip file with one folder per
+student. Turn it into one PDF first with the
+[Student Work Combiner](https://github.com/redoxkiln/open-teaching-toolkit/tree/main/teacher-tools),
+a one-file tool that also runs on your own computer. Then open that PDF in `pdf-redactor.html`
+or the Windows program.
+
+The combined PDF carries a hidden **page map**: a list of who owns which pages, taken from
+the folder names. Both redactors follow that map exactly. So:
+
+- every student gets one clean PDF, even when a title page has no name on it, or a page in
+  the middle has its own "Name:" line
+- no paper ends up "unidentified"
+- you do not need a class list, because the names come from the map. Adding one is still
+  useful for nicknames.
+- the name the combiner stamps in the corner of each page is covered, and the student's
+  label and page count are written there (for example "Student 07 p2/5")
+- if a student's folder held more than one file, the check list says so, in case one of
+  them is someone else's work
 
 ## The Windows program (optional)
 
@@ -99,6 +123,15 @@ If you would rather not install anything, or your school computer does not allow
 A whole class at once is fine, for example 60 students' work as 60 separate scans or as
 one long PDF. The bar shows which page it is on and about how long is left. Large batches
 can take a while, because each page is read carefully. **Stop** ends the job early.
+
+After covering names, it reads each clean page a second time. Any listed name it can still
+read is covered then. Words that are only a little like a listed name are not covered. They
+go on the check list as **POSSIBLE MISSED NAME**, with the page, so you know where to look.
+This second reading makes the job take about half as long again. You can turn it off.
+
+Two things it cannot do: read most handwriting, and read names inside a blurry photo. If
+your students write their names by hand at the top of each page, tick **Cover the top strip
+of every page**.
 
 It saves one clean PDF per student, all in one folder. Beside that folder it makes a second folder marked
 PRIVATE that holds a check list and a "who is who" list. Those two files contain real

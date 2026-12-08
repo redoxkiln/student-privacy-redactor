@@ -29,3 +29,20 @@ school, real people, or real tests, or gain any edge in a class?
   wheelchair"). No tool can catch these. The README says it is a helper, not a guarantee.
 
 Verdict: nothing here gives students an edge or identifies a real school or person.
+
+## Page map, second look and formulas (December 2026)
+
+Read again as a student would, after these changes.
+
+- Nothing here gives a student an edge on any assignment. No answers, grading details or
+  test design. All test pages and names were invented.
+- The page map comes from the folder names in the teacher's own download. A student cannot
+  change it from inside their file, so a student can no longer split or merge papers by
+  adding or leaving off a "Name:" line.
+- A student could write a name so that it looks like a chemical formula, and it would not
+  be covered. That only exposes their own name, and the teacher looks over every clean copy.
+- The page map sits inside the combined PDF, which already shows every name on every page.
+  It is private, and the README says so. The clean copies are pictures and carry no map.
+- The second look can only add black boxes or list a page to check. It cannot uncover anything.
+- Still true: handwriting and blurry photos are often missed. The README says this plainly
+  and offers the "cover the top strip of every page" choice.

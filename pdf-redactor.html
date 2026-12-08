@@ -8,7 +8,7 @@
   anything over the internet: no web requests, no fonts, no forms.
   The browser enforces this, not the page's own code.
 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; font-src 'none'; media-src 'none'; frame-src 'none'; worker-src blob:; object-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; font-src data:; media-src 'none'; frame-src 'none'; worker-src blob:; object-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>Student Privacy Redactor: scanned pages</title>
@@ -571,6 +571,14 @@ else if (typeof exports === 'object')
   const OWNER_MIN = 68, OWNER_GAP = 8;       // choosing whose paper it is from the name line
   const PRINTED_SHARE = 0.25;                // a word on this share of papers is printed text, not a name
   const NAME_LABELS = new Set(["name", "names", "nane", "narne", "nama", "student", "studentname"]);
+  const OWNER_EASIER = 10;                   // the paper's own student is matched this much more easily
+  // With a colon after them ("Partner:"), these mark a line that holds a name, anywhere on a page.
+  const LINE_LABELS = new Set([...NAME_LABELS, "partner", "partners", "labpartner", "labpartners", "members", "teammates", "author", "authors", "by"]);
+  const PAGE_MAP_MARK = "Student Work Combiner page map 1";   // written into the PDF by the Student Work Combiner
+  const ELEMENTS = new Set(("H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br " +
+    "Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta " +
+    "W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg " +
+    "Cn Nh Fl Mc Lv Ts Og").split(" "));
   // Everyday words. A read word that is one of these only counts when it matches a listed name exactly.
   const EVERYDAY = new Set(("about above after again against all also always and another any are around because been before being below " +
     "between both but came can cannot come could did does done down during each early even every few find first " +
@@ -643,11 +651,52 @@ else if (typeof exports === 'object')
     return list;
   }
 
-  // Find listed names among the words read on one page.
-  function findNames(words, printed) {
+  // True when the letters can be read as element symbols in a row, such as NaCl or KMnO.
+  function madeOfElements(letters) {
+    const ok = new Array(letters.length + 1).fill(false);
+    ok[0] = true;
+    for (let i = 0; i < letters.length; i++) {
+      if (!ok[i]) continue;
+      for (const n of [1, 2]) if (i + n <= letters.length && ELEMENTS.has(letters.slice(i, i + n))) ok[i + n] = true;
+    }
+    return ok[letters.length];
+  }
+  // A formula or an ion, such as MnO4-, Fe2+, H2SO4 or NaCl. These are never names.
+  function looksLikeChemistry(raw) {
+    const token = raw.normalize("NFKC").replace(/^[.,;:!?()[\]{}'"]+|[.,;:!?()[\]{}'"]+$/g, "");
+    const letters = token.replace(/[^A-Za-z]/g, "");
+    if (!letters) return true;                             // numbers and signs only
+    if (/[0-9+=\u2192\u2212]/.test(token) || token.endsWith("-")) return letters.length <= 4 || madeOfElements(letters);
+    const capitals = letters.replace(/[^A-Z]/g, "").length;
+    return capitals >= 2 && letters.length <= 8 && madeOfElements(letters);
+  }
+
+  // The line to the right of every "Name:", "Partner:" or "By:" label on a page.
+  function labelLines(words) {
+    const boxes = [];
+    words.forEach((w, i) => {
+      const raw = w.text.trim();
+      const next = i + 1 < words.length && words[i + 1].line === w.line ? words[i + 1] : null;
+      const colon = raw.endsWith(":") || (next && next.text.trim().startsWith(":"));
+      if (!colon || !LINE_LABELS.has(plain(raw))) return;
+      const h = Math.max(w.y1 - w.y0, 0.010);
+      let right = Math.min(1, w.x1 + 0.38);
+      for (const o of words) if (o.line === w.line && o.x0 > w.x1 + 0.02 && o.text.trim().endsWith(":")) right = Math.min(right, o.x0 - 0.005);
+      const b = { x: w.x1, y: Math.max(0, w.y0 - 0.9 * h), w: right - w.x1, h: Math.min(1, w.y1 + 0.6 * h) - Math.max(0, w.y0 - 0.9 * h) };
+      const twin = boxes.some((k) => Math.min(k.x + k.w, b.x + b.w) - Math.max(k.x, b.x) > 0.5 * Math.min(k.w, b.w) && Math.min(k.y + k.h, b.y + b.h) - Math.max(k.y, b.y) > 0.5 * Math.min(k.h, b.h));
+      if (b.w > 0.03 && !twin) boxes.push(b);
+    });
+    return boxes;
+  }
+
+  // Find listed names among the words read on one page. The paper's own student (owner)
+  // is matched more easily, and so is a cut-off piece of their name.
+  function findNames(words, printed, owner) {
     const finds = [];
     const used = new Set();
-    const w = words.map((x) => plain(x.text));
+    const listed = new Set(students.flatMap((s) => [...s.firsts, ...s.lasts]));
+    // A formula is never a name, unless a student really is called exactly that.
+    const w = words.map((x) => (looksLikeChemistry(x.text) && !listed.has(plain(x.text)) ? "" : plain(x.text)));
     const join = (i, j) => ({ x0: Math.min(words[i].x0, words[j].x0), y0: Math.min(words[i].y0, words[j].y0),
                               x1: Math.max(words[i].x1, words[j].x1), y1: Math.max(words[i].y1, words[j].y1) });
     for (let i = 0; i < words.length - 1; i++) {           // two words side by side
@@ -660,7 +709,7 @@ else if (typeof exports === 'object')
           if (Math.min(sf, sl) >= 60 && (sf + sl) / 2 > top) { top = (sf + sl) / 2; who = s; }
         }
       }
-      if (who && top >= PAIR_MAYBE) {
+      if (who && top >= PAIR_MAYBE - (who === owner ? OWNER_EASIER : 0)) {
         finds.push({ ...join(i, i + 1), text: words[i].text + " " + words[i + 1].text, student: who, score: top, sure: top >= PAIR_SURE, pair: true });
         used.add(i); used.add(i + 1);
       }
@@ -678,7 +727,13 @@ else if (typeof exports === 'object')
           let ok, certain;
           if (part.length <= 4 || everyday) { ok = score === 100 && (capital || part.length > 3); certain = false; }   // short names, everyday words: exact only
           else { ok = score >= ONE_MAYBE; certain = score >= ONE_SURE; }
-          if (ok && score > top) { top = score; who = s; sure = certain; }
+          let value = score;
+          if (s === owner && !ok && !everyday) {
+            if (part.length > 4 && score >= ONE_MAYBE - OWNER_EASIER) ok = true;
+            else if (a.length >= 4 && part.length > a.length && (part.startsWith(a) || part.endsWith(a)) && capital) { ok = true; value = 85; }   // a cut-off piece of the name
+            else if (part.length <= 4 && score === 100) ok = part.length >= 3;
+          }
+          if (ok && value > top) { top = value; who = s; sure = certain; }
         }
       }
       if (who) finds.push({ x0: words[i].x0, y0: words[i].y0, x1: words[i].x1, y1: words[i].y1, text: raw, student: who, score: top, sure, pair: false });
@@ -749,6 +804,7 @@ else if (typeof exports === 'object')
       }
     }
     page.words = words;
+    page.labelLines = labelLines(words);
     const label = words.filter((x) => NAME_LABELS.has(plain(x.text)) && x.y1 < TOP_OF_PAGE).sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0)[0];
     page.labelBox = label || null;
     page.nameTexts = [];
@@ -808,14 +864,31 @@ else if (typeof exports === 'object')
     return list;
   }
 
+  // Finds the student a page-map entry names, or adds them to the class list.
+  function studentForEntry(e) {
+    let first = String(e.g || "").trim(), last = String(e.l || "").trim();
+    if (!(first && last)) { const words = String(e.n).trim().split(/\s+/); first = words.length > 1 ? words.slice(0, -1).join(" ") : words[0]; last = words.length > 1 ? words[words.length - 1] : ""; }
+    const pf = plain(first), pl = plain(last);
+    let found = students.find((s) => s.lasts.includes(pl) && s.firsts.some((x) => x === pf || (x.length >= 3 && (pf.startsWith(x) || x.startsWith(pf)))));
+    if (!found) {
+      const lastParts = new Set([pl]);
+      last.split(/[-\s]+/).forEach((p) => { if (plain(p).length >= 3) lastParts.add(plain(p)); });
+      found = { full: (first + " " + last).trim(), firsts: [...new Set(first.split(/\s+/).map(plain).filter(Boolean))], lasts: [...lastParts].filter(Boolean),
+                label: "Student " + pad2(students.length + 1, Math.max(2, String(students.length + 1).length)) };
+      students.push(found);
+    }
+    return found;
+  }
+
   // After reading: decide where students start, cover name lines and listed names, choose owners.
   function placeBoxes() {
     const split = $("optSplit").checked;
     let lastFile = null;
     for (const p of pages) {
       p.boxes = p.boxes.filter((b) => b.kind === "manual");
-      p.starts = p.file !== lastFile || (split && !!p.labelBox);
+      p.starts = p.map ? p.map.i === 0 : (p.file !== lastFile || (split && !!p.labelBox));
       lastFile = p.file;
+      if (p.map) p.owner = studentForEntry(p.map.entry);
     }
     const all = papers();
     // Words that show up on many papers are printed on the worksheet, not names.
@@ -836,7 +909,8 @@ else if (typeof exports === 'object')
       for (const p of paper.pages) {
         if (!p.words) continue;
         const kept = [];
-        for (const f of findNames(p.words, printed)) {
+        for (const r of p.labelLines || []) p.boxes.push({ ...r, id: nextId++, kind: "match", sure: true, text: "(line beside a name label)" });
+        for (const f of findNames(p.words, printed, first.map ? first.owner : null)) {
           // The page is read twice, so the same word can turn up twice. Keep one box for it.
           const twin = kept.find((k) => Math.min(k.x1, f.x1) - Math.max(k.x0, f.x0) > 0.6 * Math.min(k.x1 - k.x0, f.x1 - f.x0) &&
                                         Math.min(k.y1, f.y1) - Math.max(k.y0, f.y0) > 0.6 * Math.min(k.y1 - k.y0, f.y1 - f.y0));
@@ -848,6 +922,16 @@ else if (typeof exports === 'object')
           p.boxes.push(b);
           if (!f.sure) checks.push({ page: p, box: b, what: "A guess: looks like " + f.student.full + ". Check nothing useful is hidden.", read: f.text });
         }
+      }
+      if (first.map) {
+        // The combiner stamped the name in the top-left corner of every page. Cover that stamp.
+        for (const p of paper.pages) {
+          const big = p.map.i === 0, widths = p.map.entry.b || [200, 150];
+          const size = big ? 14 : 9, width = Number(big ? widths[0] : widths[1]) || 200;
+          p.boxes.unshift({ x: 4 / p.wPt, y: 2 / p.hPt, w: Math.min(1, (22 + width) / p.wPt) - 4 / p.wPt, h: (size + 11) / p.hPt, id: nextId++, kind: "name", sure: true });
+        }
+        if (Number(first.map.entry.f) > 1) checks.push({ page: first, what: "This student's folder held " + first.map.entry.f + " files. Check that all the pages are this student's own work.", read: "" });
+        continue;
       }
       if (first.labelBox) first.boxes.push({ ...nameRegion(first.labelBox), id: nextId++, kind: "name", sure: true });
       else if (first.words) {
@@ -1031,7 +1115,18 @@ else if (typeof exports === 'object')
   async function openPdf(file, tag) {
     const data = new Uint8Array(await file.arrayBuffer());
     const doc = await pdfjs.getDocument({ data, isEvalSupported: false, useSystemFonts: true,
-      disableFontFace: true, disableAutoFetch: true, disableStream: true, disableRange: true, enableXfa: false }).promise;
+      disableFontFace: false, disableAutoFetch: true, disableStream: true, disableRange: true, enableXfa: false }).promise;
+    // A PDF made by the Student Work Combiner carries a page map: who owns which pages.
+    let map = null;
+    try {
+      const info = (await doc.getMetadata()).info || {};
+      if (String(info.Subject || "").trim() === PAGE_MAP_MARK) {
+        const entries = JSON.parse(info.Keywords);
+        let expect = 1;
+        for (const e of entries) { if (Number(e.s) !== expect || !(Number(e.c) >= 1) || !String(e.n).trim()) expect = NaN; expect += Number(e.c); }
+        if (entries.length && expect === doc.numPages + 1) map = entries;
+      }
+    } catch (err) { map = null; }
     for (let i = 1; i <= doc.numPages; i++) {
       const pg = await doc.getPage(i);
       const base = pg.getViewport({ scale: 1 });
@@ -1042,6 +1137,10 @@ else if (typeof exports === 'object')
       ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
       await pg.render({ canvasContext: ctx, viewport: vp, annotationMode: 0 }).promise;
       addPage(canvas, base.width, base.height, tag + ", page " + i + " of " + doc.numPages, tag);
+      if (map) {
+        const e = map.find((m) => i >= Number(m.s) && i < Number(m.s) + Number(m.c));
+        pages[pages.length - 1].map = { entry: e, i: i - Number(e.s), c: Number(e.c) };
+      }
       pg.cleanup();
     }
     await doc.destroy();
@@ -1152,10 +1251,11 @@ else if (typeof exports === 'object')
       const x = Math.floor(b.x * out.width), y = Math.floor(b.y * out.height), w = Math.ceil(b.w * out.width), h = Math.ceil(b.h * out.height);
       c.fillStyle = "#000";
       c.fillRect(x, y, w, h);
-      if (b.kind === "name" && page.starts && !stamped) {
+      if (b.kind === "name" && (page.starts || page.map) && !stamped) {
         const size = Math.max(14, Math.min(Math.floor(h * 0.5), 44));
         c.fillStyle = "#fff"; c.font = "600 " + size + "px Arial, Helvetica, sans-serif"; c.textBaseline = "middle";
-        c.fillText(page.paperLabel || "name removed", x + size / 2, y + h / 2, w - size);
+        const more = page.map && page.map.i > 0 ? "  p" + (page.map.i + 1) + "/" + page.map.c : "";
+        c.fillText((page.paperLabel || "name removed") + more, x + size / 2, y + h / 2, w - size);
         stamped = true;
       }
     }

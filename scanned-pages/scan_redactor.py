@@ -10,15 +10,22 @@ This program contains no code that uses the internet.
 
 What it does, in order:
   1. Reads each page with the Tesseract text reader (words and where they sit).
-  2. Finds the printed "Name" line. A page with that line starts a new student,
-     so a stack of many students' work scanned into one PDF is split up.
-  3. Always covers the name line on each student's first page.
+  2. Sorts the pages by student. A PDF made by the Student Work Combiner carries
+     a page map (who owns which pages), and that map is followed exactly.
+     Otherwise a page with a printed "Name" line starts a new student, so a
+     stack of many students' work scanned into one PDF is split up.
+  3. Always covers the name line on each student's first page, and the line
+     beside any "Name:" or "Partner:" label on any page.
   4. Compares every word it read with the class list, allowing for misread
-     letters, and covers anything that looks like a listed name.
-  5. Saves each student's pages as a new PDF made of pictures of the pages, so
+     letters, and covers anything that looks like a listed name. It looks
+     harder for the name of the student whose paper it is. Chemical formulas
+     such as MnO4- are left alone.
+  5. Reads each clean page a second time, covers any listed name it can still
+     read, and lists words that might be a missed name.
+  6. Saves each student's pages as a new PDF made of pictures of the pages, so
      the covered names cannot be uncovered. The student's label (for example
      "Student 07") is written in the box where the name was.
-  6. Writes a check list of everything it was unsure about.
+  7. Writes a check list of everything it was unsure about.
 
 Reading handwriting is not reliable. That is why step 3 never depends on it,
 and why the check list matters. Always look through the results.
@@ -29,12 +36,14 @@ ends the job cleanly.
 
 Run with no arguments to open the window, or from a command line:
   python scan_redactor.py INPUT_FOLDER --class-list class.csv [--output FOLDER]
+The class list can be left out when every PDF came from the Student Work Combiner.
 """
 from __future__ import annotations
 
 import argparse
 import csv
 import io
+import json
 import os
 import queue
 import re
@@ -72,7 +81,19 @@ ONE_SURE, ONE_MAYBE = 90, 80          # one word against one part of a name (5 l
 OWNER_MIN, OWNER_GAP = 68, 8          # choosing whose paper it is from the name line
 PRINTED_SHARE = 0.25                  # a word on this share of papers is printed text, not a name
 
+OWNER_EASIER = 10                     # the paper's own student is matched this much more easily
+HEADER_ZONE = 0.07                    # a running header (often "Lastname 3") sits in this top share
+
 NAME_LABELS = {"name", "names", "nane", "narne", "nama", "student", "studentname"}
+# With a colon after them ("Partner:"), these mark a line that holds a name, anywhere on a page.
+LINE_LABELS = NAME_LABELS | {"partner", "partners", "labpartner", "labpartners", "members", "teammates",
+                             "author", "authors", "by"}
+PAGE_MAP_MARK = "Student Work Combiner page map 1"    # written into the PDF by the Student Work Combiner
+
+ELEMENTS = set("""H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br
+Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta
+W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg
+Cn Nh Fl Mc Lv Ts Og""".split())
 
 # Everyday words. A read word that is one of these only counts when it matches a listed name exactly.
 EVERYDAY = set("""
@@ -93,6 +114,30 @@ def plain(text: str) -> str:
     """Lower-case letters only, with accents removed, for comparing words."""
     text = unicodedata.normalize("NFKD", text)
     return re.sub(r"[^a-z]", "", "".join(c for c in text if not unicodedata.combining(c)).lower())
+
+
+def made_of_elements(letters: str) -> bool:
+    """True when the letters can be read as element symbols in a row, such as NaCl or KMnO."""
+    ok = [True] + [False] * len(letters)
+    for i in range(len(letters)):
+        if ok[i]:
+            for n in (1, 2):
+                if i + n <= len(letters) and letters[i:i + n] in ELEMENTS:
+                    ok[i + n] = True
+    return ok[len(letters)]
+
+
+def looks_like_chemistry(raw: str) -> bool:
+    """A formula or an ion, such as MnO4-, Fe2+, H2SO4 or NaCl. These are never names."""
+    token = unicodedata.normalize("NFKC", raw).strip(".,;:!?()[]{}'\"")
+    letters = re.sub(r"[^A-Za-z]", "", token)
+    if not letters:
+        return True                                       # numbers and signs only
+    has_digit_or_charge = bool(re.search(r"[0-9+=\u2192\u2212]", token)) or token.endswith("-")
+    if has_digit_or_charge:
+        return len(letters) <= 4 or made_of_elements(letters)
+    capitals = sum(1 for c in letters if c.isupper())
+    return capitals >= 2 and len(letters) <= 8 and made_of_elements(letters)
 
 
 # ---------------------------------------------------------------- class list
@@ -274,6 +319,52 @@ def count_pages(path: Path) -> int:
         return 1                                          # it will be reported when it is opened
 
 
+def read_page_map(path: Path) -> list[dict] | None:
+    """The page map that the Student Work Combiner writes into its PDF: one entry
+    per student, with the first page and the number of pages. None if there is no map."""
+    if path.suffix.lower() not in PDF_TYPES:
+        return None
+    try:
+        doc = pdfium.PdfDocument(str(path))
+        try:
+            if doc.get_metadata_value("Subject").strip() != PAGE_MAP_MARK:
+                return None
+            entries = json.loads(doc.get_metadata_value("Keywords"))
+            pages = len(doc)
+        finally:
+            doc.close()
+        expect = 1
+        for e in entries:                                 # the map must account for every page, in order
+            if int(e["s"]) != expect or int(e["c"]) < 1 or not str(e["n"]).strip():
+                return None
+            expect += int(e["c"])
+        return entries if entries and expect == pages + 1 else None
+    except Exception:
+        return None
+
+
+def student_for_entry(entry: dict, students: list[Student]) -> tuple[Student, bool]:
+    """Finds the student a page-map entry names, or adds them. Returns (student, was on the list)."""
+    first, last = (str(entry.get("g", "")).strip(), str(entry.get("l", "")).strip())
+    if not (first and last):
+        first, last = split_full_name(str(entry["n"]))
+    pf, pl = plain(first), plain(last)
+    for s in students:
+        if pl == plain(s.last) and (pf in s.firsts or any(pf.startswith(x) or x.startswith(pf) for x in s.firsts if len(x) >= 3)):
+            return s, True
+    scored = sorted(((fuzz.ratio(pf + pl, plain(s.first) + plain(s.last)), n) for n, s in enumerate(students)), reverse=True)
+    if scored and scored[0][0] >= 88 and (len(scored) == 1 or scored[0][0] - scored[1][0] >= 5):
+        return students[scored[0][1]], True
+    width = max(2, len(str(len(students) + 1)))
+    taken = {s.label for s in students}
+    n = len(students) + 1
+    while f"Student {n:0{width}d}" in taken:
+        n += 1
+    student = Student(f"Student {n:0{width}d}", first, last)
+    students.append(student)
+    return student, False
+
+
 # ---------------------------------------------------------------- one page, one paper, one find
 @dataclass
 class PageInfo:
@@ -283,6 +374,7 @@ class PageInfo:
     picture: bytes                    # the page as a PNG, kept small, for the saved copy
     name_texts: list[str] = field(default_factory=list)
     name_box: tuple | None = None
+    label_lines: list[tuple] = field(default_factory=list)   # the line beside each "Name:" or "Partner:" label
 
 
 @dataclass
@@ -306,6 +398,8 @@ class Paper:
     finds: list[Find] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     saved_as: str = ""
+    maybe_missed: list[tuple] = field(default_factory=list)   # (page, word, student, how alike)
+    stamp_widths: tuple | None = None     # set when the paper came from a page map: the combiner's name stamps
 
 
 def name_region(label_box: tuple) -> tuple[float, float, float, float]:
@@ -316,6 +410,26 @@ def name_region(label_box: tuple) -> tuple[float, float, float, float]:
     return (max(0.0, x0 - 0.01), max(0.0, y0 - 2.6 * height), min(1.0, x0 + 0.50), min(1.0, y1 + 1.2 * height))
 
 
+def label_lines(words: list[Word]) -> list[tuple]:
+    """The line to the right of every "Name:", "Partner:" or "By:" label on the page."""
+    boxes: list[tuple] = []
+    for i, w in enumerate(words):
+        raw = w.text.strip()
+        nxt = words[i + 1] if i + 1 < len(words) and words[i + 1].line == w.line else None
+        colon = raw.endswith(":") or (nxt is not None and nxt.text.strip().startswith(":"))
+        if not colon or plain(raw) not in LINE_LABELS:
+            continue
+        height = max(w.y1 - w.y0, 0.010)
+        right = min(1.0, w.x1 + 0.38)
+        for other in words:                               # stop at the next label on the same line ("Date:")
+            if other.line == w.line and other.x0 > w.x1 + 0.02 and other.text.strip().endswith(":"):
+                right = min(right, other.x0 - 0.005)
+        box = (w.x1, max(0.0, w.y0 - 0.9 * height), right, min(1.0, w.y1 + 0.6 * height))
+        if box[2] - box[0] > 0.03 and not any(overlap(box, b) > 0.5 for b in boxes):
+            boxes.append(box)
+    return boxes
+
+
 def study_page(img: Image.Image, size_pt: tuple[float, float]) -> PageInfo:
     words = read_words(img)
     label = next((w for w in sorted(words, key=lambda w: (w.y0, w.x0))
@@ -324,6 +438,7 @@ def study_page(img: Image.Image, size_pt: tuple[float, float]) -> PageInfo:
     buf = io.BytesIO()
     small.save(buf, "PNG")
     info = PageInfo(words, label.box if label else None, size_pt, buf.getvalue())
+    info.label_lines = label_lines(words)
     if label:
         info.name_box = name_region(label.box)
         info.name_texts = read_line(img, info.name_box)
@@ -348,10 +463,15 @@ def best(word: str, parts: set[str]) -> float:
     return max((fuzz.ratio(word, p) for p in parts), default=0.0)
 
 
-def find_names(page_no: int, words: list[Word], students: list[Student], printed: set[str]) -> list[Find]:
+def find_names(page_no: int, words: list[Word], students: list[Student], printed: set[str],
+               owner: Student | None = None) -> list[Find]:
+    """Every word, or pair of words, that looks like a listed name. The paper's own
+    student (owner) is matched more easily, and so is a cut-off piece of their name."""
     finds: list[Find] = []
     used: set[int] = set()
-    w = [plain(x.text) for x in words]
+    listed = {part for s in students for part in s.firsts | s.lasts}
+    # A formula is never a name, unless a student really is called exactly that.
+    w = ["" if looks_like_chemistry(x.text) and plain(x.text) not in listed else plain(x.text) for x in words]
     join = lambda i, j: (min(words[i].x0, words[j].x0), min(words[i].y0, words[j].y0),
                          max(words[i].x1, words[j].x1), max(words[i].y1, words[j].y1))
     neighbours = lambda i: i + 1 < len(words) and words[i].line == words[i + 1].line
@@ -366,7 +486,7 @@ def find_names(page_no: int, words: list[Word], students: list[Student], printed
                 sf, sl = best(x, s.firsts), best(y, s.lasts)
                 if min(sf, sl) >= 60 and (sf + sl) / 2 > top:
                     top, who = (sf + sl) / 2, s
-        if who and top >= PAIR_MAYBE:
+        if who and top >= PAIR_MAYBE - (OWNER_EASIER if who is owner else 0):
             finds.append(Find(page_no, join(i, i + 1), f"{words[i].text} {words[i + 1].text}", who, top,
                               top >= PAIR_SURE, "two words"))
             used |= {i, i + 1}
@@ -385,10 +505,36 @@ def find_names(page_no: int, words: list[Word], students: list[Student], printed
                     ok, certain = score == 100 and (looks_like_name or len(part) > 3), False
                 else:
                     ok, certain = score >= ONE_MAYBE, score >= ONE_SURE
+                if s is owner and not ok and not everyday:
+                    if len(part) > 4 and score >= ONE_MAYBE - OWNER_EASIER:
+                        ok, certain = True, False
+                    elif len(a) >= 4 and len(part) > len(a) and (part.startswith(a) or part.endswith(a)) and looks_like_name:
+                        ok, certain, score = True, False, 85.0    # a cut-off piece of the name
+                    elif len(part) <= 4 and score == 100:
+                        ok, certain = len(part) >= 3, False
                 if ok and score > top:
                     top, who, sure = score, s, certain
         if who:
             finds.append(Find(page_no, words[i].box, raw, who, top, sure, "one word"))
+    return finds
+
+
+def running_header_finds(paper: "Paper", printed: set[str]) -> list[Find]:
+    """Words that sit in the top margin of most pages of one paper, and of no other
+    paper, are nearly always the student's own header ("Lastname 3")."""
+    if len(paper.pages) < 2:
+        return []
+    seen: Counter = Counter()
+    for page in paper.pages:
+        seen.update({plain(w.text) for w in page.words if w.y1 < HEADER_ZONE and w.text[:1].isupper()})
+    need = max(2, (len(paper.pages) + 1) // 2)
+    repeated = {t for t, c in seen.items() if c >= need and len(t) >= 3 and t not in printed and t not in EVERYDAY}
+    finds = []
+    for n, page in enumerate(paper.pages):
+        for w in page.words:
+            if w.y1 < HEADER_ZONE and w.text[:1].isupper() and plain(w.text) in repeated \
+                    and not looks_like_chemistry(w.text):
+                finds.append(Find(n, w.box, w.text, None, 0.0, False, "repeated header"))
     return finds
 
 
@@ -434,26 +580,86 @@ def font(size: int):
         return ImageFont.load_default()
 
 
-def clean_pages(paper: Paper, cover_strip: bool, stamp: str) -> list[Image.Image]:
+def stamp_box(paper: Paper, n: int) -> tuple | None:
+    """Where the Student Work Combiner stamped the name on page n: the top-left
+    corner, in large type on a student's first page and small type after that."""
+    if not paper.stamp_widths:
+        return None
+    w_pt, h_pt = paper.pages[n].size_pt
+    size, width = (14, paper.stamp_widths[0]) if n == 0 else (9, paper.stamp_widths[1])
+    return (4 / w_pt, 2 / h_pt, min(1.0, (22 + width) / w_pt), (size + 13) / h_pt)
+
+
+def cover_finds(img: Image.Image, finds: list[Find], n: int) -> None:
+    W, H = img.size
+    draw = ImageDraw.Draw(img)
+    pad_x, pad_y = 0.004, 0.003
+    for f in finds:
+        if f.page == n:
+            x0, y0, x1, y1 = f.box
+            draw.rectangle((int((x0 - pad_x) * W), int((y0 - pad_y) * H),
+                            int((x1 + pad_x) * W) + 1, int((y1 + pad_y) * H) + 1), fill="black")
+
+
+def clean_pages(paper: Paper, cover_strip: bool, stamp: str, strip_every_page: bool = False) -> list[Image.Image]:
     out = []
+    count = len(paper.pages)
     for n, page in enumerate(paper.pages):
         img = Image.open(io.BytesIO(page.picture)).convert("RGB")
         W, H = img.size
         draw = ImageDraw.Draw(img)
-        pad_x, pad_y = 0.004, 0.003
-        for f in paper.finds:
-            if f.page == n:
-                x0, y0, x1, y1 = f.box
-                draw.rectangle((int((x0 - pad_x) * W), int((y0 - pad_y) * H),
-                                int((x1 + pad_x) * W) + 1, int((y1 + pad_y) * H) + 1), fill="black")
-        if n == 0:
+        cover_finds(img, paper.finds, n)
+        text = stamp if n == 0 else f"{stamp}  p{n + 1}/{count}"
+        box = stamp_box(paper, n)
+        if strip_every_page and (n > 0 or not page.name_box):
+            box = (0.0, 0.0, 1.0, FALLBACK_STRIP)
+        elif box is None and n == 0:
             box = page.name_box or ((0.0, 0.0, 1.0, FALLBACK_STRIP) if cover_strip else None)
-            if box:
-                x0, y0, x1, y1 = (int(box[0] * W), int(box[1] * H), int(box[2] * W) + 1, int(box[3] * H) + 1)
-                draw.rectangle((x0, y0, x1, y1), fill="black")
-                size = max(14, min(int((y1 - y0) * 0.5), 40))
-                draw.text((x0 + size // 2, y0 + (y1 - y0 - size) // 2), stamp, fill="white", font=font(size))
+        if box:
+            x0, y0, x1, y1 = (int(box[0] * W), int(box[1] * H), int(box[2] * W) + 1, int(box[3] * H) + 1)
+            size = max(14, min(int((y1 - y0) * 0.5), 40))
+            letters = font(size)
+            x1 = max(x1, x0 + size + int(draw.textlength(text, font=letters)))    # room for the whole label
+            draw.rectangle((x0, y0, x1, y1), fill="black")
+            draw.text((x0 + size // 2, y0 + (y1 - y0 - size) // 2), text, fill="white", font=letters)
         out.append(img)
+    return out
+
+
+def second_look(img: Image.Image) -> list[Word]:
+    """Reads a clean page again, a different way from the first time."""
+    big = img.convert("L")
+    if big.width < READ_WIDTH:
+        big = big.resize((READ_WIDTH, round(big.height * READ_WIDTH / big.width)), Image.LANCZOS)
+    W, H = big.size
+    d = pytesseract.image_to_data(big, config="--psm 6", output_type=pytesseract.Output.DICT)
+    words = []
+    for k, text in enumerate(d["text"]):
+        if text.strip():
+            x, y, w, h = d["left"][k], d["top"][k], d["width"][k], d["height"][k]
+            words.append(Word(text.strip(), x / W, y / H, (x + w) / W, (y + h) / H,
+                              f"6-{d['block_num'][k]}-{d['par_num'][k]}-{d['line_num'][k]}"))
+    return words
+
+
+def near_misses(words: list[Word], students: list[Student], printed: set[str], owner: Student | None) -> list[tuple]:
+    """Words left on a clean page that are a little like a listed name. They are
+    not covered, only listed, so the teacher can look at the page."""
+    out = []
+    for word in words:
+        a = plain(word.text)
+        if len(a) < 5 or a in printed or a in EVERYDAY or not word.text[:1].isupper() or looks_like_chemistry(word.text):
+            continue
+        top, who = 0.0, None
+        for s in students:
+            for part in s.firsts | s.lasts:
+                if len(part) >= 5:
+                    score = fuzz.ratio(a, part)
+                    if score > top:
+                        top, who = score, s
+        low = ONE_MAYBE - (OWNER_EASIER if who is owner else 0)
+        if who and low - 8 <= top < low:
+            out.append((word.text, who, top))
     return out
 
 
@@ -509,11 +715,13 @@ def safe_file_name(text: str) -> str:
 @dataclass
 class Settings:
     inputs: list[Path]
-    class_list: Path
+    class_list: Path | None           # may be None when every PDF carries a page map
     output: Path
     split: bool = True                # one PDF can hold many students' work
     cover_strip: bool = True          # with no "Name" line found, cover the top strip of the first page
     workers: int = 0
+    strip_every_page: bool = False    # cover the top strip of every page (for handwritten headers)
+    double_check: bool = True         # read each clean page again and list possible missed names
     stop: threading.Event | None = None   # set this to end the job early
 
 
@@ -562,10 +770,17 @@ def list_inputs(folder_or_files: list[Path]) -> list[Path]:
 
 def run(settings: Settings, say=print, progress=lambda done, total: None) -> dict:
     pytesseract.pytesseract.tesseract_cmd = find_tesseract()
-    students = load_class_list(settings.class_list)
     files = list_inputs(settings.inputs)
     if not files:
         raise ValueError("No PDF files or photos were found to work on.")
+    maps = {path: read_page_map(path) for path in files}
+    if settings.class_list:
+        students = load_class_list(settings.class_list)
+    elif all(maps.values()):
+        students = []                                     # every name comes from the page maps
+    else:
+        raise ValueError("Please choose a class list. It can only be left out when every PDF was made by "
+                         "the Student Work Combiner.")
     out = settings.output
     out.mkdir(parents=True, exist_ok=True)
     private = out.parent / (out.name + " - PRIVATE check list (contains names)")
@@ -577,7 +792,11 @@ def run(settings: Settings, say=print, progress=lambda done, total: None) -> dic
             raise Stopped("Stopped before the end. Some clean copies may be missing. Run it again to finish.")
 
     total_pages = sum(count_pages(p) for p in files)
-    say(f"Class list: {len(students)} students. Files to do: {len(files)} ({total_pages} pages).")
+    mapped = sum(1 for m in maps.values() if m)
+    say((f"Class list: {len(students)} students." if settings.class_list else "No class list: the names come from the page map.") +
+        f" Files to do: {len(files)} ({total_pages} pages)." +
+        (f" {mapped} with a page map." if mapped else ""))
+    off_list: list[str] = []
     # The bar: reading pages is nearly all the work; saving is the last tenth.
     READ_SHARE = 0.9
     started = time.monotonic()
@@ -608,7 +827,23 @@ def run(settings: Settings, say=print, progress=lambda done, total: None) -> dic
                 sources.append((tag, path.name, 0))
                 continue
             sources.append((tag, path.name, len(pages)))
-            papers += split_into_papers(tag, pages, settings.split)
+            if maps[path] and len(pages) == sum(int(e["c"]) for e in maps[path]):
+                for e in maps[path]:                      # the page map says exactly who owns which pages
+                    start, count = int(e["s"]), int(e["c"])
+                    paper = Paper(tag, start, pages[start - 1:start - 1 + count])
+                    paper.owner, on_list = student_for_entry(e, students)
+                    paper.owner_score = 100.0
+                    widths = e.get("b") or [0, 0]
+                    paper.stamp_widths = (float(widths[0]) or 200.0, float(widths[1]) or 150.0)
+                    if not on_list and settings.class_list:
+                        off_list.append(paper.owner.full)
+                        paper.notes.append("This student is not on the class list. The name came from the page map.")
+                    if int(e.get("f", 1)) > 1:
+                        paper.notes.append(f"This student's folder held {int(e['f'])} files. "
+                                           "Check that all the pages are this student's own work.")
+                    papers.append(paper)
+            else:
+                papers += split_into_papers(tag, pages, settings.split)
 
     # Words that show up on many papers are printed on the worksheet, not names.
     seen = Counter()
@@ -621,18 +856,25 @@ def run(settings: Settings, say=print, progress=lambda done, total: None) -> dic
     say(f"Looking for names and saving {len(papers)} clean copies...")
     taken: Counter = Counter()
     unknown = 0
+    pool = ThreadPoolExecutor(workers)
     for done, paper in enumerate(papers, 1):
         check_stop()
         progress(READ_SHARE + (1 - READ_SHARE) * done / max(1, len(papers)), 1)
+        if not paper.owner:
+            choose_owner(paper, students)
         for n, page in enumerate(paper.pages):
             kept: list[Find] = []
-            for f in find_names(n, page.words, students, printed):
+            lines = [Find(n, box, "(line beside a name label)", None, 100.0, True, "label line")
+                     for box in page.label_lines]
+            for f in lines + find_names(n, page.words, students, printed, paper.owner):
                 # Each page is read twice, so the same word can turn up twice. Keep one.
                 if not any(overlap(f.box, k.box) > 0.6 for k in kept):
                     kept.append(f)
             paper.finds += kept
-        choose_owner(paper, students)
-        if not paper.pages[0].label_box:
+        for f in running_header_finds(paper, printed):
+            if not any(f.page == k.page and overlap(f.box, k.box) > 0.6 for k in paper.finds):
+                paper.finds.append(f)
+        if not paper.pages[0].label_box and not paper.stamp_widths:
             paper.notes.append("No printed 'Name' line was found on the first page." +
                                (" The top strip of the page was covered instead." if settings.cover_strip else
                                 " Nothing was covered there. Check the page."))
@@ -650,11 +892,24 @@ def run(settings: Settings, say=print, progress=lambda done, total: None) -> dic
         # The "who is who" list records which file and page each one came from.
         paper.saved_as = f"{base}.pdf"
         try:
-            save_pdf(clean_pages(paper, settings.cover_strip, stamp), [p.size_pt for p in paper.pages],
-                     out / paper.saved_as)
+            pictures = clean_pages(paper, settings.cover_strip, stamp, settings.strip_every_page)
+            if settings.double_check:
+                # Read every clean page again. A listed name that can still be read is covered now.
+                # A word that is only a little like a name is listed for the teacher to look at.
+                for n, words in enumerate(pool.map(second_look, pictures)):
+                    extra = [f for f in find_names(n, words, students, printed, paper.owner)
+                             if not any(k.page == n and overlap(f.box, k.box) > 0.3 for k in paper.finds)]
+                    for f in extra:
+                        f.kind, f.sure = "second look", False
+                    paper.finds += extra
+                    cover_finds(pictures[n], extra, n)
+                    for text, who, score in near_misses(words, students, printed, paper.owner):
+                        paper.maybe_missed.append((n, text, who, score))
+            save_pdf(pictures, [p.size_pt for p in paper.pages], out / paper.saved_as)
         except Exception as e:                            # one bad save must not stop the rest
             paper.notes.append(f"Could not be saved ({type(e).__name__}).")
             paper.saved_as = ""
+    pool.shutdown()
     progress(1, 1)
 
     # The check list. It names students, so it is kept apart from the clean copies.
@@ -668,9 +923,15 @@ def run(settings: Settings, say=print, progress=lambda done, total: None) -> dic
                 w.writerow([p.saved_as, p.source, p.first_page, note, "", p.owner.full if p.owner else "", ""])
             for fd in p.finds:
                 if not fd.sure:
-                    w.writerow([p.saved_as, p.source, p.first_page + fd.page,
-                                "Covered, but not certain it is a name. Check nothing useful was hidden.",
-                                fd.text, fd.student.full if fd.student else "", round(fd.score)])
+                    what = {"second look": "Missed on the first reading, found and covered on the second look.",
+                            "repeated header": "Covered: a word in the top margin of most pages of this paper "
+                                               "(often a name in a header)."}.get(
+                        fd.kind, "Covered, but not certain it is a name. Check nothing useful was hidden.")
+                    w.writerow([p.saved_as, p.source, p.first_page + fd.page, what,
+                                fd.text, fd.student.full if fd.student else "", round(fd.score) if fd.score else ""])
+            for page, text, who, score in p.maybe_missed:
+                w.writerow([p.saved_as, p.source, p.first_page + page,
+                            "POSSIBLE MISSED NAME. Not covered. Look at this page.", text, who.full, round(score)])
     with open(private / "who is who.csv", "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
         w.writerow(["saved file", "student", "label", "source", "first page in source", "pages", "names covered"])
@@ -686,10 +947,12 @@ def run(settings: Settings, say=print, progress=lambda done, total: None) -> dic
         "papers": len(papers), "identified": sum(1 for p in papers if p.owner),
         "unidentified": unknown, "covered": sum(len(p.finds) for p in papers),
         "to_check": sum(len(p.notes) + sum(1 for f in p.finds if not f.sure) for p in papers) + len(problems),
+        "possible_missed": sum(len(p.maybe_missed) for p in papers), "mapped": sum(1 for p in papers if p.stamp_widths),
         "output": str(out), "private": str(private),
     }
     say(f"Done. {summary['papers']} papers saved, {summary['identified']} matched to a student, "
-        f"{summary['unidentified']} not matched. {summary['to_check']} things to check.")
+        f"{summary['unidentified']} not matched. {summary['to_check']} things to check, and "
+        f"{summary['possible_missed']} possible missed names to look at.")
     return summary
 
 
@@ -700,7 +963,7 @@ def open_window() -> None:
 
     root = tk.Tk()
     root.title(APP_NAME)
-    root.minsize(640, 520)
+    root.minsize(640, 580)
     pad = {"padx": 12, "pady": 6}
     messages: queue.Queue = queue.Queue()
 
@@ -740,7 +1003,8 @@ def open_window() -> None:
     row("1", "Scanned work", "A folder of PDF files or photos (JPG, PNG). One PDF may hold many students' work.",
         chosen["input"], pick_input)
     row("2", "Class list", "A list of student names, one per line, saved as .txt or .csv. "
-        "Or a spreadsheet saved as CSV with columns such as first, last, id, nickname.", chosen["list"], pick_list)
+        "Or a spreadsheet saved as CSV with columns such as first, last, id, nickname. "
+        "You can skip this when the PDF came from the Student Work Combiner.", chosen["list"], pick_list)
     row("3", "Where to save the clean copies", "A new folder is best. A second folder beside it holds the check list, "
         "which contains names. Keep that one private.", chosen["output"], pick_output)
 
@@ -750,6 +1014,12 @@ def open_window() -> None:
                     variable=split).pack(anchor="w", padx=14)
     ttk.Checkbutton(root, text="If no \"Name\" line is found, cover the top strip of the first page",
                     variable=strip).pack(anchor="w", padx=14)
+    every = tk.BooleanVar(value=False)
+    check = tk.BooleanVar(value=True)
+    ttk.Checkbutton(root, text="Cover the top strip of every page (for names handwritten in page headers)",
+                    variable=every).pack(anchor="w", padx=14)
+    ttk.Checkbutton(root, text="Read each clean page a second time to catch missed names (slower, safer)",
+                    variable=check).pack(anchor="w", padx=14)
 
     bar = ttk.Progressbar(root, maximum=100)
     bar.pack(fill="x", padx=12, pady=(10, 2))
@@ -777,16 +1047,18 @@ def open_window() -> None:
             messages.put(("error", str(e) or type(e).__name__))
 
     def begin() -> None:
-        if not all(v.get() for v in chosen.values()):
-            messagebox.showinfo(APP_NAME, "Please choose all three things first.")
+        if not (chosen["input"].get() and chosen["output"].get()):
+            messagebox.showinfo(APP_NAME, "Please choose the scanned work and where to save first.")
             return
         start.config(state="disabled")
         stopper.config(state="normal")
         opener.config(state="disabled")
         bar["value"] = 0
         stop_flag.clear()
-        settings = Settings([Path(chosen["input"].get())], Path(chosen["list"].get()), Path(chosen["output"].get()),
-                            split.get(), strip.get(), stop=stop_flag)
+        settings = Settings([Path(chosen["input"].get())],
+                            Path(chosen["list"].get()) if chosen["list"].get() else None,
+                            Path(chosen["output"].get()), split.get(), strip.get(), stop=stop_flag,
+                            strip_every_page=every.get(), double_check=check.get())
         threading.Thread(target=work, args=(settings,), daemon=True).start()
 
     def stop_job() -> None:
@@ -812,7 +1084,8 @@ def open_window() -> None:
                     start.config(state="normal")
                     stopper.config(state="disabled")
                     opener.config(state="normal")
-                    status.set(f"Done. {value['papers']} papers saved. {value['to_check']} things to check. "
+                    status.set(f"Done. {value['papers']} papers saved. {value['to_check']} things to check, "
+                               f"{value['possible_missed']} possible missed names. "
                                "Look through the clean copies before you share them.")
                     messagebox.showinfo(APP_NAME, "Done.\n\nPlease look through the clean copies, and read the "
                                                   "check list in the PRIVATE folder beside them, before sharing anything.")
@@ -843,13 +1116,18 @@ def main(argv: list[str]) -> int:
         return 0
     ap = argparse.ArgumentParser(description=APP_NAME)
     ap.add_argument("input", nargs="+", type=Path, help="folder of scans, or PDF and photo files")
-    ap.add_argument("--class-list", required=True, type=Path, help="class list (.csv or .txt)")
+    ap.add_argument("--class-list", type=Path, default=None,
+                    help="class list (.csv or .txt). Optional when every PDF came from the Student Work Combiner")
     ap.add_argument("--output", type=Path, default=Path("names covered"), help="folder for the clean copies")
     ap.add_argument("--no-split", action="store_true", help="treat every file as one student's work")
     ap.add_argument("--no-strip", action="store_true", help="do not cover the top strip when no Name line is found")
+    ap.add_argument("--strip-every-page", action="store_true",
+                    help="cover the top strip of every page (for names handwritten in page headers)")
+    ap.add_argument("--no-double-check", action="store_true", help="skip the second reading of the clean pages (faster)")
     ap.add_argument("--workers", type=int, default=0)
     a = ap.parse_args(argv)
-    run(Settings(a.input, a.class_list, a.output, not a.no_split, not a.no_strip, a.workers))
+    run(Settings(a.input, a.class_list, a.output, not a.no_split, not a.no_strip, a.workers,
+                 strip_every_page=a.strip_every_page, double_check=not a.no_double_check))
     return 0
 
 

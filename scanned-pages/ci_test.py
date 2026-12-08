@@ -10,10 +10,17 @@ Part 2 does a whole class: one scanned stack of 60 made-up students, one page
 each, run in one go. It fails unless 60 clean copies are written and nearly
 every student is matched.
 
+Part 3 checks the page map. It makes a PDF the way the Student Work Combiner
+does, with a hidden list of who owns which pages, and runs it with no class
+list. A page in the middle of one student's work has its own "Name:" line,
+which must not start a new student. It also checks that chemical formulas are
+never treated as names.
+
   python scanned-pages/ci_test.py WORK_FOLDER
 """
 
 import csv
+import json
 import subprocess
 import sys
 import time
@@ -56,9 +63,63 @@ def private_list(out: Path) -> Path:
     return out.parent / (out.name + " - PRIVATE check list (contains names)") / "who is who.csv"
 
 
-def redact(scans: Path, class_list: Path, out: Path) -> None:
-    subprocess.run([sys.executable, str(HERE / "scan_redactor.py"), str(scans),
-                    "--class-list", str(class_list), "--output", str(out)], check=True)
+def redact(scans: Path, class_list: Path | None, out: Path) -> None:
+    subprocess.run([sys.executable, str(HERE / "scan_redactor.py"), str(scans), "--output", str(out)] +
+                   (["--class-list", str(class_list)] if class_list else []), check=True)
+
+
+def page_map(work: Path) -> int:
+    sys.path.insert(0, str(HERE))
+    import scan_redactor as sr
+
+    for formula in ("MnO4-", "Fe2+", "H2SO4", "NaCl", "KMnO4", "5Fe2+"):
+        if not sr.looks_like_chemistry(formula):
+            print(f"FAIL: {formula} was not seen as chemistry.")
+            return 1
+    for name in ("Zephyr", "McCoy", "Quillon3", "Farrow-Vale"):
+        if sr.looks_like_chemistry(name):
+            print(f"FAIL: {name} was seen as chemistry.")
+            return 1
+
+    scans, out = work / "map scans", work / "map out"
+    scans.mkdir(parents=True, exist_ok=True)
+    third = "Ondine Farrow"
+    owners = [(STUDENT, 2), (PARTNER, 1), (third, 1)]
+    lines = [                                              # one list of lines for each page
+        ["Copper plating lab report", f"By: {STUDENT}"],                                  # a title page, no Name line
+        [f"Name: {STUDENT}", "The strip gained 12 mg."],                                  # a Name line on page 2
+        ["Copper plating lab report", "MnO4- + 5Fe2+ + 8H+ makes Mn2+ + 5Fe3+ + 4H2O"],   # no name on it at all
+        [f"{third}", f"I worked with {PARTNER} on the second trial."],
+    ]
+    pages = []
+    for text in lines:
+        page = Image.new("RGB", (1700, 2200), "white")
+        draw = ImageDraw.Draw(page)
+        for n, line in enumerate(text):
+            draw.text((150, 300 + 130 * n), line, fill="black", font=font(52))
+        pages.append(page)
+    entries, start = [], 1
+    for name, count in owners:
+        first, last = name.split()
+        entries.append({"n": name, "g": first, "l": last, "s": start, "c": count, "f": 1, "b": [200, 150]})
+        start += count
+    pages[0].save(scans / "combined.pdf", "PDF", resolution=200, save_all=True, append_images=pages[1:],
+                  subject=sr.PAGE_MAP_MARK, keywords=json.dumps(entries))
+    redact(scans, None, out)                               # no class list: the names come from the map
+
+    pdfs = list(out.glob("*.pdf"))
+    with open(private_list(out), newline="", encoding="utf-8-sig") as f:
+        rows = {row[1]: row for row in csv.reader(f) if len(row) > 5}
+    print(f"Page map: {len(pdfs)} clean copies for {len(owners)} students.")
+    if len(pdfs) != len(owners):
+        print("FAIL: the page map was not followed.")
+        return 1
+    for name, count in owners:
+        if name not in rows or int(rows[name][5]) != count:
+            print(f"FAIL: '{name}' should have {count} page(s).")
+            return 1
+    print("PASS (page map)")
+    return 0
 
 
 def whole_class(work: Path) -> int:
@@ -93,7 +154,7 @@ def whole_class(work: Path) -> int:
         print("FAIL: too many students were not matched.")
         return 1
     print("PASS (whole class)")
-    return 0
+    return page_map(work)
 
 
 def main(work: Path) -> int:
